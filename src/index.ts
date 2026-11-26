@@ -50,4 +50,10 @@ export {
   type ResolveWorkspaceOrgOptions,
 } from './config/workspace-org.js';
 
+// Writer stamps (v7.4.0, D56): every client layer appends its own `name@version` with this.
+export { appendWriterStamp, OPS_SDK_WRITER_STAMP } from './operations/runs.js';
+// Artifact REQUEST types (v7.4.0), re-exported from @uluops/sdk-core/artifacts (type-only): what you send.
+export type { ArtifactDeclaration, ArtifactKind, ArtifactKindSource, ArtifactRole, ArtifactRevisionOfSource, ArtifactProvenance, StageRole, RunPurpose } from '@uluops/sdk-core/artifacts';
+// The READ type is this SDK's own (types/runs.ts): what getDetails / validate return, with open strings.
+
 export type { DiscoveryPage, DiscoveryQuery, ProjectDiscoveryQuery, IssueDiscoveryQuery, IssueSearchPageQuery, RunDiscoveryQuery, AnalysisDiscoveryQuery, AgentDiscoveryQuery, AgentDiscoveryPage } from './operations/discovery.js';

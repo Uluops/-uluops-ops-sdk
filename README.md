@@ -1085,6 +1085,35 @@ for (const r of rejected) {
 - Absent and empty `rejected` both mean nothing was rejected.
 - **Read it on replays too.** A deduplicated replay (`deduplicated: true`, e.g. a retry after a lost response) carries the original save's `rejected[]`, rebuilt from storage, and may be the only response you see. Its `createdRecords` / `createdSummaries` are the run's live analysis rows at the time of the replay, not what the original call wrote. Before the server release, a replay's `analysisWrite` is `null`.
 
+#### What a run reviewed (`artifacts`, instance fields, `writer`)
+
+*(v7.4.0; needs ops-api b969e185 or later)* A run can record what each agent instance reviewed and at which revision. Build each artifact with `describeArtifact` from `@uluops/sdk-core/artifacts` **before the agent starts** (the hash is the revision at spawn), and never hand-write `repo`, `path` or `hash`: the tracker refuses a non-canonical form with a 400.
+
+```typescript
+import { describeArtifact } from '@uluops/sdk-core/artifacts';
+
+const spec = await describeArtifact({ target: 'specs/drafts/x-spec-v0_4_3.md', kind: 'spec' });
+await client.runs.save({
+  project: 'my-project',
+  workflowType: 'pre-implementation',
+  writer: 'my-harness@1.2.0',            // your own stamp; the SDK appends ops-sdk@<version>
+  artifacts: [spec],                      // the default for every review instance with no list of its own
+  agents: [
+    { name: 'pre-implementation-architect', agentId: 'a1f0', stageRole: 'review', threshold: 80, score: 84, decision: 'PROCEED' },
+  ],
+  recommendations: [
+    { agent: 'pre-implementation-architect', agentRef: 'a1f0', artifact: 0, title: 'Missing rollback step', priority: 'suggested' },
+  ],
+});
+```
+
+- **Instances.** `agentId` (or `spawnOrdinal` when the harness has no id) keys an instance; `stageRole` says what it did (`review`, `support`, `execute`, `generate`). Only `review` instances take the run-level `artifacts` as their default. `threshold` is the definition's own pass threshold, at most two decimals.
+- **Findings.** `agentRef` names the raising instance (`agentId`, or `#<spawnOrdinal>`), and `artifact` indexes its artifacts. Without them a finding resolves by agent name only when the run has one instance of that name.
+- **`writer`.** Space-separated `name@version` stamps. `save()` and `validate()` append `ops-sdk@<version>`, so a run sent through this SDK is never stored `unstamped`. Every client layer uses `appendWriterStamp` for its own.
+- **Required fields still apply.** `recommendations` (empty is fine) and each agent's `decision` are required on every save, artifacts or not. Outside a git repository `describeArtifact` returns `repo: 'local:<sha256>'`, which the tracker stores but never counts toward public analytics.
+- **Reading back.** `getDetails()` returns `run.writer`, `run.purpose` and `run.artifacts`, each agent's instance fields and its own `artifacts`, and each recommendation's `agentRef` / `artifactRef`. `validate()` returns the same as `preview.artifacts`. `updateWithEcho()` returns `warnings`: entries applied to the run's `unmatched` placeholder because their `agentId` matched no instance. Against an older API these fields are absent. They are typed as the SDK's `ArtifactRead` (open strings, so a value a newer server adds parses instead of throwing), not as the request types: compare `kind` against `ARTIFACT_KINDS` from `@uluops/sdk-core/artifacts`, don't annotate it with `ArtifactKind`.
+- **Client-side checks.** The artifact object is strict, as the server's is: a misspelt key (`hsah`) throws `InputValidationError` here instead of being stripped and stored without its revision. `previewUpdate` refuses `artifacts`, which the API does not preview.
+
 #### Convergence clustering (`clusterKey`)
 
 *(v5.12.0)* If your pipeline has a stage that adjudicates duplication — a merge,

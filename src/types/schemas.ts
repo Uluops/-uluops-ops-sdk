@@ -191,6 +191,31 @@ export const TokenUsageSchema = z.object({
   totalEffectiveTokens: z.number().int().nonnegative().optional(),
 });
 
+/**
+ * One artifact declaration (v7.4.0, effectiveness-analytics spec §4.2). Strict,
+ * like the server's object: a misspelt key (`hsah`) is refused here rather than
+ * stripped, which would store the artifact without its revision. The shape is
+ * checked here; the canonical forms of `repo` and `path` are the server's (a
+ * 400) and are produced by `describeArtifact` in `@uluops/sdk-core/artifacts`.
+ */
+export const ArtifactDeclarationSchema = z.strictObject({
+  kind: z.enum(['spec', 'plan', 'code', 'test', 'docs', 'design', 'definition', 'data', 'config', 'analysis']),
+  kindSource: z.enum(['caller', 'harness', 'model']),
+  repo: z.string().min(1).max(255),
+  path: z.string().min(1).max(1000),
+  hash: z.string().regex(/^(?:sha256|tree):[0-9a-f]{64}$/, "hash must be 'sha256:' or 'tree:' followed by 64 lower-case hex characters").nullish(),
+  hashError: z.string().min(1).max(500).nullish(),
+  revisionOf: z.string().min(1).max(1000).nullish(),
+  revisionOfSource: z.enum(['caller', 'convention']).nullish(),
+  role: z.enum(['primary', 'context', 'modified']),
+}).refine((a) => (a.hash != null) !== (a.hashError != null), { message: 'exactly one of hash and hashError is set', path: ['hash'] })
+  .refine((a) => (a.revisionOf != null) === (a.revisionOfSource != null), { message: 'revisionOf and revisionOfSource travel together', path: ['revisionOfSource'] });
+
+export const ArtifactListInputSchema = z.array(ArtifactDeclarationSchema).max(50);
+const StageRoleInputSchema = z.enum(['review', 'support', 'execute', 'generate']);
+/** 0–100, at most two decimals: the server stores DECIMAL(5,2) and refuses a third. */
+const ThresholdInputSchema = z.number().min(0).max(100).refine((v) => /^\d+(\.\d{1,2})?$/.test(String(v)), { message: 'threshold has at most two decimal places' });
+
 export const AgentInputSchema = z.object({
   name: z.string().min(1).max(100),
   score: z.number().min(0).max(100).optional().nullable(),
@@ -205,10 +230,19 @@ export const AgentInputSchema = z.object({
   definitionVersion: z.string().max(50).optional(),
   // Harness transcript/agent provenance id (v5.5.0), e.g. agent-metrics "a4f35bf2cacc5f3ac".
   agentId: z.string().max(50).optional(),
+  // Instance fields (v7.4.0, spec §4.2, D23, D55, D58).
+  spawnOrdinal: z.number().int().min(0).max(1_000_000).optional(),
+  stageRole: StageRoleInputSchema.optional(),
+  seesPeerFindings: z.boolean().optional(),
+  threshold: ThresholdInputSchema.optional(),
+  artifacts: ArtifactListInputSchema.optional(),
 });
 
 export const RecommendationInputSchema = z.object({
   agent: z.string().min(1).max(100),
+  // The raising instance and the artifact the finding concerns (v7.4.0, D25, D55).
+  agentRef: z.string().min(1).max(50).optional(),
+  artifact: z.number().int().min(0).optional(),
   title: z.string().min(1).max(500),
   priority: PrioritySchema,
   type: IssueTypeSchema.optional(),
@@ -356,6 +390,10 @@ export const SaveRunInputSchema = z.object({
     z.looseObject({}),
     z.array(z.looseObject({})).max(20),
   ]).optional(),
+  // v7.4.0 (spec §4.2, D51, D56). `writer` is the caller's own stamp; save() appends ops-sdk's.
+  writer: z.string().min(1).max(200).optional(),
+  purpose: z.enum(['organic', 'validation']).optional(),
+  artifacts: ArtifactListInputSchema.optional(),
 });
 
 /**
@@ -382,6 +420,8 @@ export const UpdateRunInputSchema = StrictAnalysisFieldsSchema.extend({
   // Records-only write mode (API 1b, spec §3.2). Unknown values fail here
   // with a named issue instead of reaching the server.
   recordWriteMode: z.enum(['replace', 'merge']).optional(),
+  // Run-level artifacts to append (v7.4.0, D29).
+  artifacts: ArtifactListInputSchema.optional(),
 });
 
 /**
@@ -408,6 +448,7 @@ export const UpdateRunPreviewInputSchema = StrictAnalysisFieldsSchema.extend({
 export const UPDATE_PREVIEW_FORBIDDEN_INPUT_KEYS = [
   'agents',
   'recommendations',
+  'artifacts',
   'allGatesPassed',
   'averageScore',
   'rawMarkdown',

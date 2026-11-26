@@ -664,11 +664,36 @@ export const RunReadResponseSchema = z.object({
 
 /** Details-surface run (get_run_details): read projection + rawMarkdown + the
  * definition trio — human provenance stays on the details surface (T10). */
+/**
+ * An artifact as the API reads it back and previews it (v7.4.0, effectiveness-
+ * analytics spec §4.2). Declared so it survives the SDK boundary: `z.object()`
+ * strips undeclared keys on parse (issue 659d061d), and until 7.4.0 every one of
+ * these fields was dropped on the way to the caller. `kind: 'unknown'` and the
+ * null `kindSource`/`repo`/`path` occur only on §9 backfilled rows.
+ */
+export const ArtifactReadResponseSchema = z.object({
+  kind: z.string(),
+  kindSource: z.string().nullable(),
+  kindProvenance: z.enum(['declared', 'inferred']),
+  repo: z.string().nullable(),
+  path: z.string().nullable(),
+  hash: z.string().nullable(),
+  hashError: z.string().nullable(),
+  revisionOf: z.string().nullable(),
+  revisionOfSource: z.string().nullable(),
+  linkProvenance: z.enum(['declared', 'inferred']).nullable(),
+  role: z.string(),
+});
+
 export const RunDetailRunResponseSchema = RunReadResponseSchema.extend({
   rawMarkdown: z.string().nullable(),
   definitionType: z.string().nullable(),
   definitionName: z.string().nullable(),
   definitionVersion: z.string().nullable(),
+  // v7.4.0 (spec §4.2, D51, D56). Optional: absent from APIs before ops-api b969e185.
+  writer: z.string().optional(),
+  purpose: z.string().optional(),
+  artifacts: z.array(ArtifactReadResponseSchema).optional(),
 });
 
 /**
@@ -800,9 +825,22 @@ export const AnalysisWriteEchoSchema = z.object({
  * siblings (the exact gap that made the §3.9 echo unreachable from SDKs
  * pinned to sdk-core ≤0.15.0).
  */
+/**
+ * An `update_run` entry that was applied, but not where it asked (v7.4.0, D64):
+ * an `agentId` that matched no instance went to the run's `unmatched`
+ * placeholder, or matched several. A sibling of `data`, like `analysisWrite`.
+ */
+export const UpdateRunWarningSchema = z.object({
+  code: z.string(),
+  path: z.string(),
+  agentId: z.string(),
+  message: z.string(),
+});
+
 export const UpdateRunEnvelopeSchema = z.object({
   data: RunWriteEchoResponseSchema,
   analysisWrite: AnalysisWriteEchoSchema.optional(),
+  warnings: z.array(UpdateRunWarningSchema).optional(),
 });
 
 /** Per-agent plan block of an update preview (spec §4). */
@@ -883,6 +921,14 @@ export const AgentSnapshotResponseSchema = z.object({
   // Harness transcript/agent provenance id (v5.5.1). Optional: absent from
   // pre-1.66 API responses; NULL for rows saved before the column existed.
   agentId: z.string().nullable().optional(),
+  // Instance fields and the instance's OWN artifacts (v7.4.0, spec §4.2). Read by
+  // the run details only; optional for older APIs and for the other surfaces that
+  // return snapshots. A review instance with no list of its own takes the run's.
+  spawnOrdinal: z.number().int().nonnegative().nullable().optional(),
+  stageRole: z.string().nullable().optional(),
+  seesPeerFindings: z.boolean().nullable().optional(),
+  threshold: z.number().nullable().optional(),
+  artifacts: z.array(ArtifactReadResponseSchema).optional(),
   createdAt: DateTimeStringSchema,
   updatedAt: DateTimeStringSchema,
 });
@@ -999,6 +1045,34 @@ export const RunDetailsResponseSchema = z.object({
      * than being missing from the query (tracker `fc862289`).
      */
     description: z.string().max(MAX_DESCRIPTION).nullable().optional(),
+    /**
+     * The raising instance (`agentId` or `#<spawnOrdinal>`) and the index into its
+     * artifacts, as resolved at save (v7.4.0, D25, D55). Null when unresolved.
+     */
+    agentRef: z.string().nullable().optional(),
+    artifactRef: z.number().int().nonnegative().nullable().optional(),
+  })),
+});
+
+/** `preview.artifacts` of a dry run (v7.4.0): what a save of the payload would store, built by the save's own functions. */
+export const RunArtifactPreviewSchema = z.object({
+  writer: z.string(),
+  purpose: z.string(),
+  run: z.array(ArtifactReadResponseSchema),
+  agents: z.array(z.object({
+    index: z.number().int().nonnegative(),
+    name: z.string(),
+    agentId: z.string().nullable(),
+    spawnOrdinal: z.number().int().nonnegative().nullable(),
+    stageRole: z.string().nullable(),
+    seesPeerFindings: z.boolean().nullable(),
+    threshold: z.number().nullable(),
+    artifacts: z.array(ArtifactReadResponseSchema),
+  })),
+  findings: z.array(z.object({
+    index: z.number().int().nonnegative(),
+    agentRef: z.string().nullable(),
+    artifactRef: z.number().int().nonnegative().nullable(),
   })),
 });
 
@@ -1017,6 +1091,8 @@ export const ValidateRunPreviewSchema = z.object({
     agentName: z.string().optional(),
     decision: z.string(),
   })).optional(),
+  // v7.4.0. Optional: absent from APIs before ops-api b969e185.
+  artifacts: RunArtifactPreviewSchema.optional(),
 });
 
 export const ValidateRunResponseSchema = z.object({

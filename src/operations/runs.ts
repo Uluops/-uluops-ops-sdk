@@ -49,6 +49,25 @@ import {
   validateUpdateRunPreviewInput,
 } from '../config/validators.js';
 import { AnalysisEchoMismatchError, OpsApiError, UnsupportedContractError } from '../errors/errors.js';
+import { SDK_VERSION } from '../config/generated-version.js';
+
+/** This SDK's own writer stamp (D56). */
+export const OPS_SDK_WRITER_STAMP = `ops-sdk@${SDK_VERSION}`;
+
+/**
+ * Append one layer's `name@version` to a writer stamp (effectiveness-analytics
+ * spec §4.2, D56). Stamps are space-separated, outermost layer first, so a save
+ * through a skill and ops-mcp reads `pdl-executor@2.3.0 ops-mcp@0.36.0 ops-sdk@7.4.0`.
+ * Appending a stamp that is already the last one is a no-op, so a layer that
+ * stamps twice (a retry that rebuilds its input from a sent payload) still
+ * records itself once. Every client layer uses this, so the rule is one rule.
+ */
+export function appendWriterStamp(writer: string | undefined | null, stamp: string): string {
+  const current = (writer ?? '').trim();
+  if (current.length === 0) return stamp;
+  const parts = current.split(/\s+/);
+  return parts[parts.length - 1] === stamp ? current : `${current} ${stamp}`;
+}
 
 /**
  * Save an execution run with agent scores and recommendations.
@@ -108,6 +127,11 @@ export async function save(
     definitionId: input.definitionId,
     analysisRecords: input.analysisRecords,
     analysisSummary: input.analysisSummary,
+    // v7.4.0 (spec §4.2). Listed explicitly: this object is the transmitted
+    // contract, and a field missing here is dropped with a 201.
+    writer: appendWriterStamp(input.writer, OPS_SDK_WRITER_STAMP),
+    purpose: input.purpose,
+    artifacts: input.artifacts,
   };
   // Default idempotency key is derived from the payload CONTENT, not random
   // (tool-sweep T1). A random default only deduplicated retries inside this
@@ -246,6 +270,10 @@ export async function validate(
     recommendations: input.recommendations,
     ...(input.analysisRecords && { analysisRecords: input.analysisRecords }),
     ...(input.analysisSummary && { analysisSummary: input.analysisSummary }),
+    // v7.4.0: the same stamp save() would send, so preview.artifacts.writer is what a save stores.
+    writer: appendWriterStamp(input.writer, OPS_SDK_WRITER_STAMP),
+    ...(input.purpose && { purpose: input.purpose }),
+    ...(input.artifacts && { artifacts: input.artifacts }),
   }));
 }
 
@@ -313,6 +341,8 @@ function buildUpdatePayload(input: UpdateRunInput) {
     recommendations: input.recommendations,
     analysisRecords: input.analysisRecords,
     analysisSummary: input.analysisSummary,
+    // Run-level artifacts to append (v7.4.0, D29).
+    artifacts: input.artifacts,
   };
 }
 
@@ -510,7 +540,7 @@ export async function updateWithEcho(
   options?: { _skipClientValidation?: boolean }
 ): Promise<UpdateRunWithEchoResult> {
   const envelope = await updateEnvelope(client, input, options);
-  return { run: envelope.data, analysisWrite: envelope.analysisWrite ?? null };
+  return { run: envelope.data, analysisWrite: envelope.analysisWrite ?? null, warnings: envelope.warnings ?? [] };
 }
 
 /**
@@ -689,7 +719,7 @@ export async function updateByIdWithEcho(
   options?: { _skipClientValidation?: boolean }
 ): Promise<UpdateRunWithEchoResult> {
   const envelope = await updateByIdEnvelope(client, runId, input, options);
-  return { run: envelope.data, analysisWrite: envelope.analysisWrite ?? null };
+  return { run: envelope.data, analysisWrite: envelope.analysisWrite ?? null, warnings: envelope.warnings ?? [] };
 }
 
 /**

@@ -5,6 +5,7 @@ import type {
   SubscriptionTier,
 } from './enums.js';
 import type { IssueFieldsBase } from './issues.js';
+import type { ArtifactDeclaration, RunPurpose, StageRole } from '@uluops/sdk-core/artifacts';
 import {
   RunReadResponseSchema,
   RunEditCapabilitiesResponseSchema,
@@ -29,6 +30,9 @@ import {
   AgentRunsAnalysisResponseSchema,
   AnalysisRejectionResponseSchema,
   AnalysisRejectionReadResponseSchema,
+  UpdateRunWarningSchema,
+  RunArtifactPreviewSchema,
+  ArtifactReadResponseSchema,
 } from './response-schemas.js';
 
 // ─────────────────────────────────────────────────────────────────
@@ -169,6 +173,23 @@ export interface AgentInput {
   durationMs?: number;
   /** Harness transcript/agent provenance id (v5.5.0). Joins this row to its agent-metrics buffer entry and transcript. */
   agentId?: string;
+  /**
+   * Instance key when the writer has no `agentId` (v7.4.0, effectiveness-analytics
+   * spec §4.2, D23): unique within the run. A finding then names it as `#<spawnOrdinal>`.
+   */
+  spawnOrdinal?: number;
+  /** What the instance did (v7.4.0, D58). Only `review` instances take the run-level `artifacts` as their default. */
+  stageRole?: StageRole;
+  /** A review stage that received earlier stages' findings (v7.4.0): it forms engagements but is never a panel member. */
+  seesPeerFindings?: boolean;
+  /** The definition's own pass threshold, 0–100 with at most two decimals (v7.4.0, D55). */
+  threshold?: number;
+  /**
+   * What this instance reviewed, each with its hash at spawn (v7.4.0, D23). Build
+   * each entry with `describeArtifact` from `@uluops/sdk-core/artifacts` before
+   * the agent starts; the server refuses a non-canonical form.
+   */
+  artifacts?: ArtifactDeclaration[];
 }
 
 /**
@@ -195,6 +216,16 @@ export interface UpdateAgentInput {
   durationMs?: number;
   /** Harness transcript/agent provenance id (v5.5.0). See {@link AgentInput.agentId}. */
   agentId?: string;
+  /**
+   * Instance fields (v7.4.0, D29, D55). Sending any of these, or `artifacts`,
+   * makes the entry address its instance by `agentId` alone, so `agentId` is
+   * then required. Each field is set once; `artifacts` appends, never replaces.
+   */
+  spawnOrdinal?: number;
+  stageRole?: StageRole;
+  seesPeerFindings?: boolean;
+  threshold?: number;
+  artifacts?: ArtifactDeclaration[];
 }
 
 /**
@@ -218,6 +249,15 @@ export interface RecommendationInput extends IssueFieldsBase {
    * removed as unused.
    */
   clusterKey?: string;
+  /**
+   * The raising instance (v7.4.0, D25, D55): its `agentId`, or `#<spawnOrdinal>`.
+   * Without it the finding resolves by `agent` name when the run holds one
+   * instance of that name; with several it is ambiguous and excluded from
+   * per-instance metrics.
+   */
+  agentRef?: string;
+  /** Index into that instance's artifacts (v7.4.0). Defaults to its one primary artifact when it has exactly one. */
+  artifact?: number;
 }
 
 /**
@@ -254,6 +294,19 @@ export interface SaveRunInput {
   analysisRecords?: AnalysisRecordInput[];
   /** Analysis summaries — single or per-agent array (v1.8.0). */
   analysisSummary?: AnalysisSummaryInput | AnalysisSummaryInput[];
+  /**
+   * Who wrote the run (v7.4.0, D56): space-separated `name@version` stamps, the
+   * outermost layer first. Templates and skills set their own; this SDK then
+   * appends `ops-sdk@<version>`, so a stored run always names the SDK that sent it.
+   */
+  writer?: string;
+  /** `validation` runs feed only the benchmark metrics (v7.4.0, D51). Absent is stored as `organic`. */
+  purpose?: RunPurpose;
+  /**
+   * Run-level artifacts (v7.4.0): the default list for every `review` instance
+   * that declares none of its own (D58). See {@link AgentInput.artifacts}.
+   */
+  artifacts?: ArtifactDeclaration[];
 }
 
 /**
@@ -326,6 +379,8 @@ export interface UpdateRunInput {
    * superseded by its entry here; other agents' summaries are untouched.
    */
   analysisSummary?: AnalysisSummaryInput | AnalysisSummaryInput[];
+  /** Run-level artifacts to append (v7.4.0, D29). Stored ones are never altered or removed. */
+  artifacts?: ArtifactDeclaration[];
 }
 
 /**
@@ -423,7 +478,27 @@ export interface UpdateRunWithEchoResult {
   /** Full write echo (6.0.0: distinct from the slim read `Run`). */
   run: RunWriteEcho;
   analysisWrite: AnalysisWriteEcho | null;
+  /**
+   * Entries applied, but not where they asked (v7.4.0, D64): an `agentId` that
+   * matched no instance (it went to the run's `unmatched` placeholder) or matched
+   * several. Empty when there were none, or from an API before ops-api b969e185.
+   */
+  warnings: UpdateRunWarning[];
 }
+
+/**
+ * An artifact as `getDetails()` and `validate()` return it (v7.4.0). Its enum-like fields
+ * (`kind`, `kindSource`, `role`, …) are `string`, not the request unions: a response schema
+ * pinned to an enum would throw on the first value a newer server adds, and the fields already
+ * carry `'unknown'` on backfilled rows. Compare against `ARTIFACT_KINDS` (sdk-core) when you need
+ * the request vocabulary. The same reason types `run.purpose` and `agents[].stageRole` as `string`.
+ */
+export type ArtifactRead = z.infer<typeof ArtifactReadResponseSchema>;
+
+/** One `update_run` warning (v7.4.0, D64). */
+export type UpdateRunWarning = z.infer<typeof UpdateRunWarningSchema>;
+/** `preview.artifacts` of a validate dry run (v7.4.0). */
+export type RunArtifactPreview = z.infer<typeof RunArtifactPreviewSchema>;
 
 /**
  * List runs query options

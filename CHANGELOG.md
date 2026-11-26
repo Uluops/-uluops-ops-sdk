@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [7.4.0] - 2026-11-26
+
+### Added
+- **Run artifacts, both directions** (effectiveness-analytics spec v0.4.3 §4.2; checklist P3-1). ops-api b969e185 stores what each run's agent instances reviewed. Until this release the SDK dropped all of it, with a 201 on the way out and a 200 on the way back:
+  - **Requests.** `SaveRunInput` gains `writer`, `purpose` and run-level `artifacts`; `AgentInput` gains `spawnOrdinal`, `stageRole`, `seesPeerFindings`, `threshold` and `artifacts`; `RecommendationInput` gains `agentRef` and `artifact`; `UpdateRunInput` gains `artifacts` and `UpdateAgentInput` the instance fields. `save()`, `validate()` and both `update` paths send them. `save()` had built its payload from an explicit field list that did not name the run-level fields, so a caller setting them got no error and no stored value.
+  - **Responses.** `getDetails()` keeps `run.writer`, `run.purpose`, `run.artifacts`, each agent's instance fields and own `artifacts`, and each recommendation's `agentRef` / `artifactRef`. `validate()` keeps `preview.artifacts`. `updateWithEcho()` / `updateByIdWithEcho()` return the D64 `warnings`. Every one of these was stripped by a `z.object()` response schema (the issue 659d061d mechanism). All optional, so older APIs still parse.
+  - The artifact object is validated strictly client-side, as the server does, so a misspelt key throws `InputValidationError` instead of being stripped.
+- **Writer stamping** (D56; checklist P3-9). `save()` and `validate()` append `ops-sdk@<version>` to `writer`, so a run sent through the SDK is never stored `unstamped`. `appendWriterStamp` and `OPS_SDK_WRITER_STAMP` are exported for the other client layers.
+- The artifact request types (`ArtifactDeclaration`, `ArtifactKind`, `StageRole`, `RunPurpose`, …) are re-exported from `@uluops/sdk-core/artifacts`. `ArtifactRead`, the read-back type, is this SDK's own: its enum-like fields are open `string`s so a value a newer server adds parses instead of throwing. *(The first build re-exported sdk-core's narrow `ArtifactRead`, which a `getDetails()` result could not be assigned to; pre-publish dx-validator run, tracker `ops-sdk` run #54.)*
+
+### Changed
+- **`@uluops/sdk-core` 0.20.0 → 0.21.0** (exact pin), for the artifact types.
+- **The default idempotency key changes for every save.** It is derived from the payload, which now carries the `writer` stamp. A byte-identical resubmission through the same SDK version still maps to one key; a retry that crosses an SDK upgrade does not, and can write a second run. Pass an explicit `idempotencyKey` if your retries can span an upgrade.
+- `previewUpdate` refuses `artifacts` client-side (`UPDATE_PREVIEW_FORBIDDEN_INPUT_KEYS`), mirroring the API's deny-list.
+
 ## [7.3.1] - 2026-11-08
 
 ### Changed
