@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [7.4.1] - 2026-11-30
+
+### Changed
+- **`@uluops/sdk-core` 0.21.0 → 0.22.0** (exact pin). The artifact types this SDK re-exports (`ArtifactDeclaration`, `ArtifactKind`, …) are unchanged. 0.22.0 changes only `describeRegistryArtifact`, which takes `org` and defaults its host to `registry.uluops.ai` with a `ULUOPS_REGISTRY_HOST` override; this SDK does not call it. The pin moves so `@uluops/core` 0.60.1 and registry-api keep ONE sdk-core in their tree (`isSdkApiError` is an `instanceof` check).
+- **The writer stamp reads `ops-sdk@7.4.1`, so the default idempotency key changes.** A retry that crosses this upgrade without an explicit `idempotencyKey` can write a second run, as 7.4.0's entry describes for any version change. Pass an explicit key if your retries can span an upgrade.
+
 ## [7.4.0] - 2026-11-26
 
 ### Added
