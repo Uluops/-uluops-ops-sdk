@@ -8,6 +8,7 @@ import * as authOps from './operations/auth.js';
 import * as projectOps from './operations/projects.js';
 import * as runOps from './operations/runs.js';
 import * as issueOps from './operations/issues.js';
+import type { RahInputs } from './types/rah-inputs.js';
 import * as analyticsOps from './operations/analytics.js';
 import * as taxonomyOps from './operations/taxonomy.js';
 import * as orgOps from './operations/orgs.js';
@@ -773,6 +774,13 @@ export class OpsClient {
     /** Get per-agent performance metrics. */
     getAgentPerformance: <C extends boolean = false>(query?: AnalyticsQuery, options?: OrgScopedOptions<C>): Promise<ContextResult<AgentPerformance[], C>> =>
       this.execute(options, client => analyticsOps.getAgentPerformance(client, query)),
+
+    /**
+     * Every input rah-service's org snapshot reads, in one request (`GET /analytics/rah/inputs`).
+     * Large and buffered; checks `inputsVersion`. See {@link analyticsOps.getRahInputs}.
+     */
+    getRahInputs: <C extends boolean = false>(options?: OrgScopedOptions<C>): Promise<ContextResult<RahInputs, C>> =>
+      this.execute(options, client => analyticsOps.getRahInputs(client)),
 
     /** Get agent reliability (convergence/recurrence) metrics. */
     getAgentReliability: <C extends boolean = false>(query?: AgentReliabilityQuery, options?: OrgScopedOptions<C>): Promise<ContextResult<AgentReliabilityResult, C>> =>

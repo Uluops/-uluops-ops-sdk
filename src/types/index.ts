@@ -12,6 +12,7 @@ export * from './log.js';
 export * from './runs.js';
 export * from './issues.js';
 export * from './analytics.js';
+export * from './rah-inputs.js';
 
 // Response types
 export * from './responses.js';

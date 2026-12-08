@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { OpsHttpClient } from '../http/http-client.js';
 import { toApiQuery } from '../http/http-client.js';
-import { InputValidationError, OpsApiError, UnsupportedContractError } from '../errors/errors.js';
+import { InputValidationError, OpsApiError, RahInputsVersionError, UnsupportedContractError } from '../errors/errors.js';
+import { RahInputsSchema, RAH_INPUTS_VERSION, type RahInputs } from '../types/rah-inputs.js';
 import { parseAnalyticsMetric, AnalyticsListSchemas } from '../types/analytics-metrics.js';
 import { CostCoverageResponseSchema } from '../types/cost-coverage.js';
 import type {
@@ -240,6 +241,34 @@ export async function getTrendSummary(
     '/analytics/trends/summary',
     toApiQuery(query)
   ));
+}
+
+/**
+ * Read every input rah-service's org snapshot needs, in one org-scoped request
+ * (`GET /analytics/rah/inputs`, ops-api since 2026-12-08).
+ *
+ * Buffered like the other analytics reads: sdk-core's request timeout (30 s by default) covers the
+ * whole body. The body is large (ulu-labs, 2026-12-08: 42.7 MB of JSON, 8 MB gzip) and is read in
+ * full before it is parsed.
+ *
+ * - `inputsVersion` is checked before the schema: any value but {@link RAH_INPUTS_VERSION} throws
+ *   {@link RahInputsVersionError}, naming the value read.
+ * - A truncated or empty body throws (sdk-core: `Invalid JSON response`). A body cut off in
+ *   transit is a `NetworkError`, which sdk-core retries under the client's `retries` setting, and a
+ *   retry repeats the whole read: callers that must not repeat it build their client with
+ *   `retries: 1`, as rah-service does.
+ * - The route allows 6 reads a minute per org; a refusal is a `RateLimitError` with `retryAfter`.
+ *
+ * @param client - HTTP client instance (its org header selects the org)
+ * @returns the inputs document: `asOf`, `inputsVersion`, `projects`, `latestRuns`, `runs`, `issues`
+ */
+export async function getRahInputs(client: OpsHttpClient): Promise<RahInputs> {
+  const body = await client.get<unknown>('/analytics/rah/inputs');
+  const version = (body as { inputsVersion?: unknown } | null)?.inputsVersion;
+  if (version !== RAH_INPUTS_VERSION) {
+    throw new RahInputsVersionError(version, RAH_INPUTS_VERSION);
+  }
+  return RahInputsSchema.parse(body);
 }
 
 /**

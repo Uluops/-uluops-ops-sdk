@@ -1881,6 +1881,26 @@ for (const agent of performance) {
 }
 ```
 
+#### `client.analytics.getRahInputs(options?)`
+
+Every input rah-service's org snapshot reads, in one org-scoped request (`GET /analytics/rah/inputs`,
+since 7.5.0; needs ops-api of 2026-12-08 or later). The org comes from the client's `orgSlug` or
+`options.org`.
+
+```typescript
+const client = new OpsClient({ apiKey, orgSlug: 'my-org', retries: 1 });
+const inputs = await client.analytics.getRahInputs();
+console.log(inputs.asOf, inputs.issues.length, inputs.runs.length, inputs.latestRuns.length);
+```
+
+- **Large and buffered.** The whole body is read before it is parsed (tens of MB for an org with years of
+  history); sdk-core's request timeout covers it.
+- **Versioned.** `inputs.inputsVersion` is 1. A server answering another version throws
+  `RahInputsVersionError`; upgrade the SDK.
+- **One read, not retried, where that matters.** A body cut off in transit is a retryable `NetworkError`, and
+  a retry repeats the whole read; use `retries: 1` if that is not what you want. The route allows 6 reads a
+  minute per org (`RateLimitError` with `retryAfter`).
+
 #### `client.analytics.getAgentLifecycle(agentName, query)`
 
 Get version trajectory for a specific agent across time.

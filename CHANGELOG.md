@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [7.5.0] - 2026-12-08
+
+### Added
+- **`client.analytics.getRahInputs(options?)`** (tier-rate-limits D-sdk-rah): `GET /analytics/rah/inputs`
+  (ops-api since `69328fc2`, deployed 2026-12-08), every input rah-service's org snapshot reads in one
+  org-scoped request: `asOf`, `inputsVersion`, `projects`, `latestRuns` (run, agents, recommendations),
+  `runs`, `issues`. rah-service 0.17.0 reads its org snapshot through it in place of the per-project fan-out.
+  - **Buffered**, like the other analytics reads; sdk-core's request timeout covers the whole body. The body
+    is large: ulu-labs on 2026-12-08 was 42.7 MB of JSON (8 MB gzip). Parse cost measured at that volume
+    (37 MB, 52,679 issues, Node 24, mocked transport): 66–129 ms, about 100 MB of heap.
+  - **`inputsVersion` is checked before the schema.** Any value but 1 throws the new
+    `RahInputsVersionError` (`received`, `expected`), naming the value read; upgrade the SDK. It is not
+    `UnsupportedContractError`, which means nothing was attempted: here the read happened.
+  - **The schema declares every wire field**, and a row missing one throws. `allGatesPassed` is
+    `boolean | null` (null on 313 of 2,788 ulu-labs runs), as on this SDK's other run schemas.
+  - **Failures:** a truncated or empty body throws. A body cut off in transit is sdk-core's retryable
+    `NetworkError`, and a retry repeats the whole read: build the client with `retries: 1` where that matters.
+    The route allows 6 reads a minute per org; a refusal is a `RateLimitError` with `retryAfter`.
+  - New exports: `RahInputs` and its row types, the `RahInputs*Schema` schemas, `RAH_INPUTS_VERSION`,
+    `RahInputsVersionError`, `isRahInputsVersionError`.
+- Tested on a body the route produced (`test/fixtures/wire/rah-inputs-route.json.gz`, ops-api's own route
+  test on a private MySQL 8.4, synthetic data).
+
+### Changed
+- **The writer stamp reads `ops-sdk@7.5.0`**, so the default idempotency key changes across this upgrade, as
+  for any version change. Pass an explicit `idempotencyKey` if retries can span it.
+
 ## [7.4.2] - 2026-11-30
 
 ### Changed

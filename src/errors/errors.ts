@@ -292,6 +292,24 @@ export class UnsupportedContractError extends Error {
   }
 }
 
+/**
+ * `analytics.getRahInputs()` read a body whose `inputsVersion` this SDK does not know. The read
+ * happened (unlike {@link UnsupportedContractError}); its fields may have changed meaning, so the
+ * body is refused rather than mapped. Upgrade `@uluops/ops-sdk`.
+ */
+export class RahInputsVersionError extends Error {
+  readonly code = 'RAH_INPUTS_VERSION';
+  constructor(readonly received: unknown, readonly expected: number) {
+    super(`analytics/rah/inputs answered inputsVersion ${JSON.stringify(received)}; this @uluops/ops-sdk reads ${expected}. Upgrade @uluops/ops-sdk.`);
+    this.name = 'RahInputsVersionError';
+  }
+}
+
+/** Type guard for {@link RahInputsVersionError}. */
+export function isRahInputsVersionError(error: unknown): error is RahInputsVersionError {
+  return error instanceof RahInputsVersionError;
+}
+
 /** Type guard for {@link UnsupportedContractError}. */
 export function isUnsupportedContractError(error: unknown): error is UnsupportedContractError {
   return error instanceof UnsupportedContractError;
