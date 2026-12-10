@@ -777,7 +777,7 @@ export class OpsClient {
 
     /**
      * Every input rah-service's org snapshot reads, in one request (`GET /analytics/rah/inputs`).
-     * Large and buffered; checks `inputsVersion`. See {@link analyticsOps.getRahInputs}.
+     * Large and buffered; requests and checks `inputsVersion` 2 (an older ops-api answers 400). See {@link analyticsOps.getRahInputs}.
      */
     getRahInputs: <C extends boolean = false>(options?: OrgScopedOptions<C>): Promise<ContextResult<RahInputs, C>> =>
       this.execute(options, client => analyticsOps.getRahInputs(client)),

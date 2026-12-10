@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [7.6.0] - 2026-12-10
+
+### Changed
+- **`client.analytics.getRahInputs()` requests and reads `inputsVersion` 2** (tier-rate-limits D7c, row
+  D-sdk-rah-2): `GET /analytics/rah/inputs?inputsVersion=2`, served by ops-api since `444b9149` (deployed
+  2026-12-10). `RAH_INPUTS_VERSION` is now `2`. **Breaking against an older ops-api:** one without version 2
+  answers the request with **400** (`ValidationError`), and this SDK does not fall back to version 1. A body of
+  version 1 (or any other) throws `RahInputsVersionError` naming it, as before.
+- **The writer stamp reads `ops-sdk@7.6.0`**, so the default idempotency key changes across this upgrade, as
+  for any version change. Pass an explicit `idempotencyKey` if retries can span it.
+
+### Added
+- **`agentPerformance` on `RahInputs`**: the org's `agent_performance` aggregate, one row per agent name
+  (`name`, `totalRuns`, `averageScore`, `passRate`, `totalIssuesFound`; `averageScore` and `passRate` null for
+  an agent with no scored run), over runs of the last 365 days, not bounded by `asOf`, ordered by name in
+  binary order. rah-service 0.18.0 reads it in place of draining the metric route 100 agents a page
+  (ulu-labs, 2026-12-10: 468 rows; the drain was 5 pages plus 5 `/capabilities` reads, ~8.5 s).
+  New exports: `RahInputsAgentPerformanceSchema`, `RahInputsAgentPerformance`.
+- **The `agentPerformance` row is strict**: a field the schema does not declare throws instead of being
+  stripped (tier-rate-limits review run #29). The other rows keep the default strip.
+- Tested on a version-2 body the route produced (`test/fixtures/wire/rah-inputs-v2-route.json.gz`, ops-api
+  `95785216`'s own route test on a private MySQL 8.4, synthetic data). The version-1 fixture stays, to show a
+  version-1 body is refused by name.
+
+### Not changed
+- `RahInputsVersionError`'s message still says to upgrade the SDK. For a version-1 body that advice is wrong
+  (the server is older), but that body is unreachable in practice: an ops-api without version 2 refuses the
+  request with 400 before writing one.
+
 ## [7.5.0] - 2026-12-08
 
 ### Added

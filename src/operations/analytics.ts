@@ -245,14 +245,19 @@ export async function getTrendSummary(
 
 /**
  * Read every input rah-service's org snapshot needs, in one org-scoped request
- * (`GET /analytics/rah/inputs`, ops-api since 2026-12-08).
+ * (`GET /analytics/rah/inputs?inputsVersion=2`, ops-api since 2026-12-10).
  *
  * Buffered like the other analytics reads: sdk-core's request timeout (30 s by default) covers the
- * whole body. The body is large (ulu-labs, 2026-12-08: 42.7 MB of JSON, 8 MB gzip) and is read in
- * full before it is parsed.
+ * whole body. The body is large (ulu-labs, 2026-12-10: 43.6 MB of JSON) and is read in full before it
+ * is parsed.
  *
+ * - **Version 2 is requested, and only version 2 is read** (since 7.6.0; 7.5.0 read version 1). It adds
+ *   `agentPerformance`, the org's `agent_performance` aggregate, so rah-service no longer drains the
+ *   metric route. An ops-api older than 2026-12-10 does not know the parameter and answers **400**
+ *   (`ValidationError`); this SDK does not fall back to version 1.
  * - `inputsVersion` is checked before the schema: any value but {@link RAH_INPUTS_VERSION} throws
  *   {@link RahInputsVersionError}, naming the value read.
+ * - An `agentPerformance` row with a field the schema does not declare throws (the row is strict).
  * - A truncated or empty body throws (sdk-core: `Invalid JSON response`). A body cut off in
  *   transit is a `NetworkError`, which sdk-core retries under the client's `retries` setting, and a
  *   retry repeats the whole read: callers that must not repeat it build their client with
@@ -260,10 +265,11 @@ export async function getTrendSummary(
  * - The route allows 6 reads a minute per org; a refusal is a `RateLimitError` with `retryAfter`.
  *
  * @param client - HTTP client instance (its org header selects the org)
- * @returns the inputs document: `asOf`, `inputsVersion`, `projects`, `latestRuns`, `runs`, `issues`
+ * @returns the inputs document: `asOf`, `inputsVersion`, `projects`, `latestRuns`, `agentPerformance`,
+ *   `runs`, `issues`
  */
 export async function getRahInputs(client: OpsHttpClient): Promise<RahInputs> {
-  const body = await client.get<unknown>('/analytics/rah/inputs');
+  const body = await client.get<unknown>('/analytics/rah/inputs', { inputsVersion: String(RAH_INPUTS_VERSION) });
   const version = (body as { inputsVersion?: unknown } | null)?.inputsVersion;
   if (version !== RAH_INPUTS_VERSION) {
     throw new RahInputsVersionError(version, RAH_INPUTS_VERSION);
