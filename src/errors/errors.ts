@@ -6,6 +6,7 @@
 export {
   SdkApiError as OpsApiError,
   ValidationError,
+  ClientRefusedError,
   UnauthorizedError,
   ForbiddenError,
   NotFoundError,
@@ -19,6 +20,7 @@ export {
   TimeoutError,
   isSdkApiError as isOpsApiError,
   isValidationError,
+  isClientRefusedError,
   isNotFoundError,
   isConflictError,
   isUnprocessableError,

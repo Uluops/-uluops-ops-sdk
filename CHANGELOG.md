@@ -6,7 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [7.7.0] - 2026-12-13
+
+### Changed
+- **`@uluops/sdk-core` 0.23.0 → 0.24.0** (exact pin). What reaches this SDK's callers:
+  - **Refusals before sending are `ClientRefusedError`** (code `CLIENT_REFUSED`, a `ValidationError` subclass, no `requestId`). A malformed base URL at construction threw a plain `Error` and now throws it; a malformed API key threw `ValidationError` with code `VALIDATION_ERROR` and now has code `CLIENT_REFUSED` (still `isValidationError`). Test `isClientRefusedError` before `isValidationError` to tell "never sent" from an API 400. This SDK's own argument checks still throw `InputValidationError` (a plain `Error`, never sent either), so "nothing was sent" is `isClientRefusedError(e) || e instanceof InputValidationError`.
+  - **An id or name of `.` or `..`, or one containing a `/./` or `/../` segment (`a/../b`), is refused before sending.** `encodeURIComponent('..')` is `..`, which URL normalization resolved, so such an argument used to reach a different endpoint one segment up. Project names are free-form in ops-api, so a project actually named `a/../b` can no longer be addressed through this SDK. A malformed %-escape in a path is refused too.
+  - **`timeout` must be greater than 0 and at most 2147483647.** Values outside that, and `NaN` or `Infinity`, made every request time out at once; they now throw at construction.
+  - **A caller-supplied `X-Forwarded-For` header is refused** (sdk-core's `forwardedFor` option replaces it; this SDK does not expose that option yet).
+  - **Bare `ulr_` / `uloa_` / `ulor_` / `ulsvc_` tokens are redacted** in sanitized output; before, about half of bare `ulr_` keys were not.
+- **The writer stamp reads `ops-sdk@7.7.0`**, so the default idempotency key changes across this upgrade, as for any version change. Pass an explicit `idempotencyKey` if retries can span it.
+
 ### Added
+- **`ClientRefusedError` and `isClientRefusedError`** re-exported from `@uluops/ops-sdk/errors` and the root.
 
 - **`RESOLVING_STATUSES`, `RUN_REOPENABLE_STATUSES` and `SUPPRESSING_STATUSES`** (mcp-uluops-ai P1a-0-0, R31/R32), exported from the root and `types/enums`. The first two copy ops-api's sets (`business-objects/enums.ts:59,81`). `SUPPRESSING_STATUSES` is `wontfix`, `false-positive`, `observation`: statuses that keep a re-seen finding closed, which the remote MCP gates behind a stronger grant. It is written out rather than derived, because `RESOLVING ∖ RUN_REOPENABLE` drops `observation`, which freezes an issue without resolving it.
 

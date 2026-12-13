@@ -359,7 +359,7 @@ const client = new OpsClient({
   password: 'password',        // Password for login
 
   // Connection settings (baseUrl defaults to https://api.uluops.ai/api/v1)
-  timeout: 30000,              // Request timeout in ms (default: 30000)
+  timeout: 30000,              // Request timeout in ms (default: 30000; > 0 and <= 2147483647)
   retries: 3,                  // Retry count for transient errors (default: 3)
   debug: false,                // Enable debug logging
 
@@ -2462,7 +2462,8 @@ try {
 
 | Error | Status | Description |
 |-------|--------|-------------|
-| `ValidationError` | 400 | Invalid request data |
+| `ValidationError` | 400 | The API rejected the request data |
+| `ClientRefusedError` | 400 (not sent) | The SDK refused before sending: an id or name of `.` or `..` (or a malformed %-escape) in a request path, or a malformed base URL, timeout or API key at construction. A `ValidationError` subclass with code `CLIENT_REFUSED` and no `requestId`; `isClientRefusedError` tells it from an API 400 (sdk-core 0.24.0). This SDK's own argument checks throw `InputValidationError` instead, also before sending |
 | `UnauthorizedError` | 401 | Authentication required |
 | `ForbiddenError` | 403 | Access denied |
 | `NotFoundError` | 404 | Resource not found |
@@ -2487,7 +2488,8 @@ import {
   isNotFoundError,      // 404
   isUnauthorizedError,  // 401
   isForbiddenError,     // 403
-  isValidationError,    // 400
+  isClientRefusedError, // refused before sending (check before isValidationError)
+  isValidationError,    // 400, API or refused
   isConflictError,      // 409
   isUnprocessableError, // 422
   isRateLimitError,     // 429
