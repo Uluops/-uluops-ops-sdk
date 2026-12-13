@@ -26,6 +26,31 @@ export type Status = (typeof Status)[keyof typeof Status];
 export const STATUSES = ['open', 'completed', 'deferred', 'wontfix', 'merged', 'false-positive', 'observation'] as const;
 
 /**
+ * Statuses that resolve an issue. Copy of ops-api `RESOLVING_STATUSES`
+ * (`src/business-objects/enums.ts:59`); the API is upstream of the SDK, as for
+ * `STATUS_REASON_MAX_LENGTH`. mcp-uluops-ai P3e2-6 holds the copies equal.
+ */
+export const RESOLVING_STATUSES: ReadonlySet<Status> = new Set<Status>(['completed', 'wontfix', 'false-positive']);
+
+/**
+ * Resolved statuses a later run that re-sees the finding reopens. Copy of ops-api
+ * `RUN_REOPENABLE_STATUSES` (`src/business-objects/enums.ts:81`).
+ */
+export const RUN_REOPENABLE_STATUSES: ReadonlySet<Status> = new Set<Status>(['completed']);
+
+/**
+ * Statuses that silence a finding: a later run re-seeing it does not reopen it.
+ * `wontfix` and `false-positive` resolve without reopening; `observation` freezes the
+ * lifecycle without resolving (ops-api `enums.ts:21`). `deferred` is parked work and
+ * reopens, so it is not here. A remote MCP caller needs the stronger grant to set these
+ * (mcp-uluops-ai R6/R22/R31/R32).
+ *
+ * Written out, not derived: `RESOLVING_STATUSES` minus `RUN_REOPENABLE_STATUSES` (the
+ * v0.1.10 definition) has no `observation`, because observation does not resolve.
+ */
+export const SUPPRESSING_STATUSES: ReadonlySet<Status> = new Set<Status>(['wontfix', 'false-positive', 'observation']);
+
+/**
  * Status filter type (includes 'all' for query parameters)
  */
 export type StatusFilter = Status | 'all';

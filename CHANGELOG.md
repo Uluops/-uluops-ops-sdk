@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`RESOLVING_STATUSES`, `RUN_REOPENABLE_STATUSES` and `SUPPRESSING_STATUSES`** (mcp-uluops-ai P1a-0-0, R31/R32), exported from the root and `types/enums`. The first two copy ops-api's sets (`business-objects/enums.ts:59,81`). `SUPPRESSING_STATUSES` is `wontfix`, `false-positive`, `observation`: statuses that keep a re-seen finding closed, which the remote MCP gates behind a stronger grant. It is written out rather than derived, because `RESOLVING ∖ RUN_REOPENABLE` drops `observation`, which freezes an issue without resolving it.
+
 ## [7.6.0] - 2026-12-10
 
 ### Changed

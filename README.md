@@ -322,6 +322,18 @@ import type { ApiResponse } from '@uluops/ops-sdk/types/responses';
 import type { Credentials } from '@uluops/ops-sdk/config';
 ```
 
+#### Status Sets
+
+`types/enums` also exports the issue-status sets the tracker API uses, as `ReadonlySet<Status>`:
+
+| Export | Members | Meaning |
+|---|---|---|
+| `RESOLVING_STATUSES` | `completed`, `wontfix`, `false-positive` | resolve an issue |
+| `RUN_REOPENABLE_STATUSES` | `completed` | resolved, but a later run that re-sees the finding reopens it |
+| `SUPPRESSING_STATUSES` | `wontfix`, `false-positive`, `observation` | a later run re-seeing the finding leaves it closed (`deferred` is not one) |
+
+They are copies of the API's sets, not fetched from it.
+
 #### Failure Code Utilities
 
 The `types/enums` subpath also ships runtime helpers for working with failure codes (the `DOMAIN-MODE/SEVERITY` taxonomy on recommendations):
