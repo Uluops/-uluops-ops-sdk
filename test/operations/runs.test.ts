@@ -883,7 +883,7 @@ describe('Run Operations', () => {
           // recordId: '' violates .min(1) — client-side validation must reject it
           analysisRecords: [{ agentName: 'aristotle-analyst', recordType: 'finding', recordId: '', title: 't', data: {} }],
         })
-      ).rejects.toMatchObject({ name: 'InputValidationError' });
+      ).rejects.toMatchObject({ name: 'ClientRefusedError', code: 'CLIENT_REFUSED' });
     });
 
     it('throws ZodError on a malformed preview response', async () => {

@@ -53,7 +53,7 @@ describe('generic analytics response contracts', () => {
     expect(await client().analytics.getByMetric('file_hotspots', { format: 'page', limit: 1, offset: 10, project: 'p' })).toEqual(page);
   });
   for (const metric of ['cost_analysis', 'regression_analysis'] as const) it(`rejects page for ${metric} without HTTP`, async () => {
-    await expect(client().analytics.getByMetric(metric, { format: 'page' })).rejects.toMatchObject({ name: 'InputValidationError' });
+    await expect(client().analytics.getByMetric(metric, { format: 'page' })).rejects.toMatchObject({ name: 'ClientRefusedError', code: 'CLIENT_REFUSED' });
   });
   for (const query of [{ offset: 0 }, { format: 'page', limit: 101 }, { format: 'page', offset: -1 }, { format: 'page', offset: 0.5 }] as const) it(`rejects invalid query ${JSON.stringify(query)}`, async () => {
     await expect(client().analytics.getByMetric('file_hotspots', query)).rejects.toThrow();

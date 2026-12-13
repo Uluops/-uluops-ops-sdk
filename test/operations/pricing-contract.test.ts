@@ -59,8 +59,8 @@ describe('pricing contract', () => {
   });
 
   it('rejects invalid selections before making requests', async () => {
-    await expect(getByMetric(client(), 'cost_analysis', { estimateModel: 'sonnet' })).rejects.toMatchObject({ name: 'InputValidationError' });
-    await expect(getByMetric(client(), 'agent_performance', { pricingContract: 'coverage-v1' })).rejects.toMatchObject({ name: 'InputValidationError' });
+    await expect(getByMetric(client(), 'cost_analysis', { estimateModel: 'sonnet' })).rejects.toMatchObject({ name: 'ClientRefusedError', code: 'CLIENT_REFUSED' });
+    await expect(getByMetric(client(), 'agent_performance', { pricingContract: 'coverage-v1' })).rejects.toMatchObject({ name: 'ClientRefusedError', code: 'CLIENT_REFUSED' });
   });
 
   it('requires the selected response contract; an old numeric response is not coverage', async () => {

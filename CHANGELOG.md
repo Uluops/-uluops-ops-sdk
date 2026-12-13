@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-13
+
+### Changed
+- **Breaking: `InputValidationError` is a `ClientRefusedError`** (Alex, 2026-12-13: one "refused before sending" signal across the SDKs, as registry-sdk 0.66.0 did for its own checks). It was a plain `Error`; it now extends sdk-core's `ClientRefusedError` (and so `ValidationError` and `SdkApiError`), keeping its message and its Zod issues on `errors`. What changes for a caller:
+  - **`name` is `'ClientRefusedError'`** (was `'InputValidationError'`). A check on `error.name === 'InputValidationError'` stops matching; use `instanceof InputValidationError` or `isClientRefusedError(error)`.
+  - **`isOpsApiError`, `isValidationError` and `instanceof OpsApiError` now match it**, with `statusCode` 400, `code` `'CLIENT_REFUSED'` and no `requestId`. Code that handles `isOpsApiError(e)` before checking `instanceof InputValidationError` now takes the first branch; test `isClientRefusedError` (or `instanceof InputValidationError`) first.
+  - `instanceof InputValidationError` and `err.errors` are unchanged, and `JSON.stringify(err)` still carries `errors` (sanitized), now beside `statusCode` and `code`.
+- **The writer stamp reads `ops-sdk@8.0.0`**, so the default idempotency key changes across this upgrade, as for any version change.
+
 ## [7.7.0] - 2026-12-13
 
 ### Changed

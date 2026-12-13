@@ -23,6 +23,8 @@ import {
 } from '../../src/config/validators.js';
 import { TEST_UUID } from '../setup.js';
 
+import { ClientRefusedError, isClientRefusedError, isValidationError, isOpsApiError } from '../../src/errors/errors.js';
+
 describe('Config Validators', () => {
   describe('InputValidationError', () => {
     it('should create error with message and errors array', () => {
@@ -30,8 +32,28 @@ describe('Config Validators', () => {
         { code: 'invalid_type', message: 'Expected string', path: ['field'] } as any,
       ]);
       expect(error.message).toBe('Test error');
-      expect(error.name).toBe('InputValidationError');
       expect(error.errors).toHaveLength(1);
+    });
+
+    it('is a ClientRefusedError since 8.0.0: one "refused before sending" signal', () => {
+      const error = new InputValidationError('Test error', []);
+      expect(error).toBeInstanceOf(InputValidationError);
+      expect(error).toBeInstanceOf(ClientRefusedError);
+      expect(isClientRefusedError(error)).toBe(true);
+      expect(isValidationError(error)).toBe(true);
+      expect(isOpsApiError(error)).toBe(true);
+      expect(error.name).toBe('ClientRefusedError');
+      expect(error.code).toBe('CLIENT_REFUSED');
+      expect(error.statusCode).toBe(400);
+      expect(error.requestId).toBeUndefined();
+    });
+
+    it('JSON serialization keeps the Zod issues (they were own properties in 7.x)', () => {
+      const error = new InputValidationError('Invalid x: a: bad', [{ code: 'custom', path: ['a'], message: 'bad' }] as never);
+      const json = JSON.parse(JSON.stringify(error)) as Record<string, unknown>;
+      expect(json['name']).toBe('ClientRefusedError');
+      expect(json['code']).toBe('CLIENT_REFUSED');
+      expect(json['errors']).toEqual([{ code: 'custom', path: ['a'], message: 'bad' }]);
     });
   });
 

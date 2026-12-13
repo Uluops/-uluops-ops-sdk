@@ -2463,7 +2463,7 @@ try {
 | Error | Status | Description |
 |-------|--------|-------------|
 | `ValidationError` | 400 | The API rejected the request data |
-| `ClientRefusedError` | 400 (not sent) | The SDK refused before sending: an id or name of `.` or `..` (or a malformed %-escape) in a request path, or a malformed base URL, timeout or API key at construction. A `ValidationError` subclass with code `CLIENT_REFUSED` and no `requestId`; `isClientRefusedError` tells it from an API 400 (sdk-core 0.24.0). This SDK's own argument checks throw `InputValidationError` instead, also before sending |
+| `ClientRefusedError` | 400 (not sent) | The SDK refused before sending: its own argument checks (as `InputValidationError`, below), an id or name of `.` or `..` (or a malformed %-escape) in a request path, or a malformed base URL, timeout or API key at construction. A `ValidationError` subclass with code `CLIENT_REFUSED` and no `requestId`; `isClientRefusedError` tells it from an API 400 |
 | `UnauthorizedError` | 401 | Authentication required |
 | `ForbiddenError` | 403 | Access denied |
 | `NotFoundError` | 404 | Resource not found |
@@ -2474,7 +2474,7 @@ try {
 | `ServiceUnavailableError` | 502, 503, 504 | Server unavailable; keeps the server's `details` (since sdk-core 0.19.0) |
 | `NetworkError` | - | Connection error (auto-retried) |
 | `TimeoutError` | - | Request timeout |
-| `InputValidationError` | - | Client-side Zod validation failure |
+| `InputValidationError` | 400 (not sent) | This SDK's own argument checks (Zod schemas, ids, pagination, org slugs). A `ClientRefusedError` subclass (name `ClientRefusedError`, since 8.0.0) that also carries the Zod issues on `errors` |
 
 ### Type Guards
 
@@ -2548,7 +2548,7 @@ import { validateCreateProjectInput } from '@uluops/ops-sdk/config';
 try {
   const validated = validateCreateProjectInput({ name: '' }); // throws
 } catch (error) {
-  if (error instanceof InputValidationError) {
+  if (error instanceof InputValidationError) { // also isClientRefusedError(error): nothing was sent
     console.log('Validation errors:', error.errors);
     // => [{ code: 'too_small', minimum: 1, path: ['name'], message: 'Too small: expected string to have >=1 characters' }]
   }

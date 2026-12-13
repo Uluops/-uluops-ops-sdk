@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { ClientRefusedError } from '@uluops/sdk-core/errors';
+import { sanitizeForDisplay } from '@uluops/sdk-core/utils';
 import {
   CreateProjectInputSchema,
   UpdateProjectInputSchema,
@@ -28,9 +30,14 @@ import {
 } from '../types/schemas.js';
 
 /**
- * Client-side validation error thrown when input fails Zod schema validation.
+ * Client-side validation error thrown when input fails this SDK's own checks (Zod schemas, ids,
+ * pagination, org slugs, analytics selections) before any request is sent.
  *
- * Contains structured error details from Zod for programmatic inspection.
+ * Since 8.0.0 it is a {@link ClientRefusedError} (sdk-core), so every "refused before sending" in
+ * this SDK carries one signal: `isClientRefusedError(err)`, `name === 'ClientRefusedError'`,
+ * `code === 'CLIENT_REFUSED'`, `statusCode` 400 (the status the request would have been) and no
+ * `requestId`. It also passes `isValidationError` and `isOpsApiError`. The subclass remains so
+ * `instanceof InputValidationError` keeps working and so the Zod issues stay on `errors`.
  * Import from `@uluops/ops-sdk/errors` or `@uluops/ops-sdk/config`.
  *
  * @example
@@ -38,20 +45,32 @@ import {
  * try {
  *   validateSaveRunInput(data);
  * } catch (err) {
- *   if (err instanceof InputValidationError) {
+ *   if (isClientRefusedError(err)) {           // nothing was sent
  *     console.log(err.message);  // "Invalid save run: project: String must contain at least 1 character(s)"
- *     console.log(err.errors);   // Zod issue array with path, code, message per field
+ *     if (err instanceof InputValidationError) console.log(err.errors); // Zod issues, per field
  *   }
  * }
  * ```
  */
-export class InputValidationError extends Error {
+export class InputValidationError extends ClientRefusedError {
   constructor(
     message: string,
     public readonly errors: z.ZodError['issues']
   ) {
     super(message);
-    this.name = 'InputValidationError';
+    // The single "refused before sending" name (sdk-core's discriminator across package copies).
+    // Until 8.0.0 this was 'InputValidationError'.
+    this.name = 'ClientRefusedError';
+  }
+
+  /**
+   * SdkApiError's serialization plus the Zod issues. As a plain Error in 7.x, `errors` was an own
+   * enumerable property and reached `JSON.stringify`; the inherited `toJSON` would drop it
+   * (ops-sdk 8.0.0 review). Sanitized like `details`, since an issue can echo the input.
+   */
+  override toJSON(): Record<string, unknown> {
+    // Per issue: sanitizeForDisplay takes an object, and turns a top-level array into one.
+    return { ...super.toJSON(), errors: this.errors.map((issue) => sanitizeForDisplay(issue as unknown as Record<string, unknown>)) };
   }
 }
 
