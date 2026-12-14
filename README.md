@@ -157,7 +157,7 @@ bun add @uluops/ops-sdk zod
 
 ## Authentication
 
-The SDK supports two authentication methods. To get an API key, visit the [UluOps Dashboard](https://app.uluops.ai) or create one programmatically via `client.auth.createApiKey()`.
+The SDK supports two authentication methods, plus a delegation root for the remote MCP host (below). To get an API key, visit the [UluOps Dashboard](https://app.uluops.ai) or create one programmatically via `client.auth.createApiKey()`.
 
 ### API Key Authentication (Recommended)
 
@@ -236,6 +236,29 @@ For a script — the Phase 4 migration, anything that shares the account with a 
 await client.login(email, password, { autoRefresh: false }); // session without a password → no re-login
 ```
 
+### Delegation Root (remote MCP host)
+
+For the remote MCP host only: it calls the API for one user with its `ulsvc_` service credential and that user's
+`uloa_` access token (sdk-core 0.25.0). Build one root per request.
+
+```typescript
+const client = OpsClient.forDelegation({
+  baseUrl: 'http://127.0.0.1:3100/api/v1',  // required: there is no default
+  serviceCredential: 'ulsvc_...',            // Authorization: Bearer ulsvc_...
+  accessToken: 'uloa_...',                   // X-Ulu-Access-Token
+  forwardedFor: '203.0.113.9',               // optional: X-Forwarded-For
+});
+client.getAuthType();                        // 'service_credential'
+await client.projects.list({ org: 'acme' }); // adds X-Org-Slug: acme; the root itself sends no org
+```
+
+The root sends no `X-Org-Slug`; a per-call `{ org }` or `withOrg` adds one, and the API confines it to the grant's
+orgs. It never calls `loadCredentials()`, so no env var, `.env` or stored credential can join the pair. It accepts
+only `baseUrl`, `serviceCredential`, `accessToken`, `forwardedFor`, `timeout`, `retries`, `debug` and
+`onSecurityEvent`; anything else (`apiKey`, `orgSlug`, …) throws `ClientRefusedError`, and so does a caller-supplied
+`X-Ulu-Access-Token` header. The public constructor refuses `serviceCredential` and `accessToken`. A 401 here may be
+the user's token rather than the service credential: the `auth_failure` event carries `accessTokenSent: true`.
+
 ### Credential Priority Chain
 
 The SDK loads credentials in the following order:
@@ -244,6 +267,8 @@ The SDK loads credentials in the following order:
 2. **Environment variables**: `ULUOPS_API_KEY`, `ULUOPS_EMAIL`, `ULUOPS_PASSWORD`
 3. **Local `.env` file**: In the current working directory
 4. **Global credentials**: `~/.uluops/credentials.json`
+
+`OpsClient.forDelegation` skips this chain entirely.
 
 ## TypeScript Support
 

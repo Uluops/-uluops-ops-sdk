@@ -1,7 +1,7 @@
 {
   "name": "@uluops/ops-sdk",
-  "version": "8.1.0",
-  "description": "Track execution runs, manage issues, and query analytics against the UluOps platform API \u2014 typed TypeScript client with Zod runtime validation.",
+  "version": "8.2.0",
+  "description": "Track execution runs, manage issues, and query analytics against the UluOps platform API — typed TypeScript client with Zod runtime validation.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -93,7 +93,7 @@
   },
   "sideEffects": false,
   "dependencies": {
-    "@uluops/sdk-core": "0.24.0"
+    "@uluops/sdk-core": "0.25.0"
   },
   "devDependencies": {
     "@types/node": "22.12.0",

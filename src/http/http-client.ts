@@ -114,6 +114,19 @@ export interface HttpClientConfig {
    * (sdk-core 0.24.0); this field is the only way to send one.
    */
   forwardedFor?: string;
+  /**
+   * The remote MCP host's `ulsvc_` service credential (mcp-uluops-ai R1), sent as
+   * `Authorization: Bearer ulsvc_…` by sdk-core's `ServiceCredentialAuth`. Exclusive with
+   * `apiKey`, `sessionToken`, `email` and `password`. Low-level only: `OpsClient` takes it
+   * through {@link OpsClient.forDelegation}, never through its constructor.
+   */
+  serviceCredential?: string;
+  /**
+   * The delegated user's `uloa_` access token, sent as `X-Ulu-Access-Token` beside the service
+   * credential (sdk-core 0.25.0). Requires `serviceCredential`. A caller-supplied
+   * `X-Ulu-Access-Token` header is always refused; this field is the only way to send one.
+   */
+  accessToken?: string;
 }
 
 /** Alphanumeric + hyphens/underscores, 1–100 chars */

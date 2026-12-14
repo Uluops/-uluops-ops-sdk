@@ -1,6 +1,8 @@
 import * as discoveryOps from './operations/discovery.js';
 import { OpsHttpClient, type HttpClientConfig } from './http/http-client.js';
 import { createLogger } from '@uluops/sdk-core/utils';
+import { ClientRefusedError } from '@uluops/sdk-core/errors';
+import type { ConcreteAuthType, SecurityEventHandler } from '@uluops/sdk-core/http';
 import { JwtSessionAuth } from './http/auth-strategy.js';
 import { loadCredentials } from './config/loaders.js';
 import { DEFAULT_BASE_URL, ENV_VARS } from './config/constants.js';
@@ -140,7 +142,47 @@ import type {
  * generic `UnauthorizedError`, not `MfaRequiredError`. Use `login()` /
  * `loginWithTotp()` for those accounts.
  */
-export type OpsClientConfig = HttpClientConfig;
+export type OpsClientConfig = Omit<HttpClientConfig, 'serviceCredential' | 'accessToken'>;
+
+/**
+ * Options for {@link OpsClient.forDelegation} (mcp-uluops-ai P1a-2, spec §6.2). A delegation root
+ * is the remote MCP host calling the API for one user: the host's `ulsvc_` service credential
+ * plus that user's `uloa_` access token.
+ */
+export interface DelegationOptions {
+  /**
+   * Required (R7-H2). A delegation root has no stdio caller that could rely on the production
+   * default, and the host calls the API over loopback.
+   */
+  baseUrl: string;
+  /** The host's `ulsvc_` service credential, sent as `Authorization: Bearer`. */
+  serviceCredential: string;
+  /** The user's `uloa_` access token, sent as `X-Ulu-Access-Token`. */
+  accessToken: string;
+  /** The user's IPv4 address, sent as `X-Forwarded-For` (R13). */
+  forwardedFor?: string;
+  /** Request timeout in ms. */
+  timeout?: number;
+  /** Total attempts per request. */
+  retries?: number;
+  /** Enable debug logging. */
+  debug?: boolean;
+  /**
+   * Security telemetry. A 401 on a delegation root carries `accessTokenSent: true`: the API may
+   * have refused the user's token rather than the service credential.
+   */
+  onSecurityEvent?: SecurityEventHandler;
+}
+
+const DELEGATION_OPTION_KEYS: ReadonlySet<string> = new Set([
+  'baseUrl', 'serviceCredential', 'accessToken', 'forwardedFor', 'timeout', 'retries', 'debug', 'onSecurityEvent',
+]);
+
+/**
+ * Set only for the synchronous span of {@link OpsClient.forDelegation}'s `new OpsClient(...)`, so
+ * the constructor can tell a delegation root from a public construction without a public flag.
+ */
+let constructingDelegationRoot = false;
 
 /**
  * Options for `OpsClient.login`.
@@ -194,6 +236,21 @@ export class OpsClient {
    *   and `~/.uluops/credentials.json` (in that order).
    */
   constructor(config: OpsClientConfig = {}) {
+    if (constructingDelegationRoot) {
+      // forDelegation has validated the options. No loadCredentials (spec §6.2), no orgSlug
+      // (R19), and no warnings: baseUrl is explicit and the credentials are the service pair.
+      this.httpClient = new OpsHttpClient(config as HttpClientConfig);
+      return;
+    }
+    const delegationKeys = (['serviceCredential', 'accessToken'] as const).filter(
+      (k) => (config as HttpClientConfig)[k] !== undefined
+    );
+    if (delegationKeys.length > 0) {
+      throw new ClientRefusedError(
+        `${delegationKeys.join(' and ')} cannot be passed to the OpsClient constructor; use OpsClient.forDelegation()`,
+        { field: delegationKeys[0] }
+      );
+    }
     // Auto-load credentials from env vars / .env / ~/.uluops/credentials.json
     // if no explicit auth was provided in config
     const hasExplicitAuth = config.apiKey || config.sessionToken || (config.email && config.password);
@@ -219,6 +276,53 @@ export class OpsClient {
         'Call client.login() or set ULUOPS_API_KEY before making API requests. ' +
         'Create a key at https://app.uluops.ai (Settings → API keys).'
       );
+    }
+  }
+
+  /**
+   * A root client for the remote MCP host acting for one user (mcp-uluops-ai P1a-2, spec §6.2,
+   * R1, R19). Every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token` and,
+   * when given, `X-Forwarded-For`, to `baseUrl`.
+   *
+   * - **No org.** The root sends no `X-Org-Slug`. `withOrg(org)` and per-call `{ org }` work
+   *   as on any client: the view adds `X-Org-Slug` beside both delegation headers, and the API
+   *   confines it to the grant's orgs (R19).
+   * - **`baseUrl` is required**, in the type and at runtime (R7-H2).
+   * - **Never calls `loadCredentials()`**: no env, `.env` or stored credential can join or
+   *   replace the pair.
+   * - **Nothing else is accepted.** An unknown option (`apiKey`, `orgSlug`, …) throws, as does a
+   *   caller-supplied `X-Ulu-Access-Token` on any request (sdk-core).
+   * - **No shared state across roots.** Build one per request; rate-limit and refresh state is
+   *   per root.
+   *
+   * @throws {ClientRefusedError} On a missing or malformed `baseUrl`, `serviceCredential`,
+   *   `accessToken` or `forwardedFor`, or an option outside {@link DelegationOptions}.
+   */
+  static forDelegation(options: DelegationOptions): OpsClient {
+    if (options === null || typeof options !== 'object') {
+      throw new ClientRefusedError('forDelegation requires an options object');
+    }
+    const unknown = Object.keys(options).filter((k) => !DELEGATION_OPTION_KEYS.has(k));
+    if (unknown.length > 0) {
+      throw new ClientRefusedError(
+        `forDelegation does not accept ${unknown.join(', ')}; a delegation root carries only the service credential, the user's access token and forwardedFor`,
+        { field: unknown[0] }
+      );
+    }
+    if (typeof options.baseUrl !== 'string' || options.baseUrl === '') {
+      throw new ClientRefusedError('forDelegation requires baseUrl: a delegation root has no default API URL', { field: 'baseUrl' });
+    }
+    if (options.accessToken === undefined) {
+      throw new ClientRefusedError('forDelegation requires accessToken', { field: 'accessToken' });
+    }
+    if (options.serviceCredential === undefined) {
+      throw new ClientRefusedError('forDelegation requires serviceCredential', { field: 'serviceCredential' });
+    }
+    constructingDelegationRoot = true;
+    try {
+      return new OpsClient({ ...options } as OpsClientConfig);
+    } finally {
+      constructingDelegationRoot = false;
     }
   }
 
@@ -314,9 +418,10 @@ export class OpsClient {
   /**
    * Get the current authentication type.
    *
-   * @returns `'api_key'`, `'session'`, or `null` if unauthenticated
+   * @returns `'api_key'`, `'session'`, `'service_credential'` (a {@link forDelegation} root), or
+   *   `null` if unauthenticated
    */
-  getAuthType(): 'api_key' | 'session' | null {
+  getAuthType(): ConcreteAuthType | null {
     const authStrategy = this.httpClient.getAuthStrategy();
     return authStrategy?.getType() ?? null;
   }
