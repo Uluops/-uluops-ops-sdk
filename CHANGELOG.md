@@ -8,20 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [8.2.0] - 2026-12-14
 
+**Action for typed consumers:** `getAuthType()` can now return `'service_credential'`. An exhaustive `switch` over its result needs a case for it (the type is exported as `ConcreteAuthType`).
+
 ### Added
-- **`OpsClient.forDelegation({ baseUrl, serviceCredential, accessToken, forwardedFor })`** (mcp-uluops-ai P1a-2, spec §6.2, R1, R19, R7-H2). A root client for the remote MCP host acting for one user: every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token: uloa_…` and, when given, `X-Forwarded-For`, to `baseUrl`. The root sends no `X-Org-Slug`; `withOrg(org)` and per-call `{ org }` add it beside both delegation headers (R19), so the tool-shaped `projects.list({ org })` path works unchanged. `baseUrl` is required in the type and at runtime (no production default for a delegation root). It never calls `loadCredentials()`. It also accepts `timeout`, `retries`, `debug` and `onSecurityEvent`; any other option (`apiKey`, `orgSlug`, `defaultHeaders`, …) throws `ClientRefusedError`. The options are read once (a snapshot) and only the allowed fields are copied, so a getter or Proxy on the caller's object cannot make validation and construction see different values (review p1a2-r1 reproduced a root at the production URL and one carrying `X-Org-Slug`). The root's credentials are fixed: `login()`, `loginWithTotp()` and `logout()` on it throw `ClientRefusedError` and send nothing, instead of swapping the root to another principal. Credential formats and the refusal of a caller-supplied `X-Ulu-Access-Token` come from sdk-core 0.25.0.
-- **`DelegationOptions`** type; **`serviceCredential` and `accessToken`** on the low-level `HttpClientConfig` (`OpsHttpClient`), passed through to sdk-core.
+- **`OpsClient.forDelegation({ baseUrl, serviceCredential, accessToken, forwardedFor })`**, for the remote MCP host acting for one user. Every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token: uloa_…` and, when given, `X-Forwarded-For`, to `baseUrl`.
+  - **Org:** the root sends no `X-Org-Slug`, so a call that names no org (or `{ org: 'personal' }`) lands in the grant's default org, not the personal org. `withOrg(org)` and per-call `{ org }` add the header beside both delegation headers.
+  - **`baseUrl` is required**, in the type and at runtime. It never calls `loadCredentials()`.
+  - **Options:** also `timeout`, `retries`, `debug`, `onSecurityEvent`; anything else (`apiKey`, `orgSlug`, `defaultHeaders`, …) throws `ClientRefusedError`.
+  - **Fixed credentials:** `login()`, `loginWithTotp()` and `logout()` throw `ClientRefusedError` on a delegation root and send nothing.
+  - Credential formats, and the refusal of a caller-supplied `X-Ulu-Access-Token`, come from sdk-core 0.25.0.
+- **`DelegationOptions`** and **`ConcreteAuthType`** types; **`serviceCredential` and `accessToken`** on the low-level `HttpClientConfig` (`OpsHttpClient`), passed through to sdk-core.
 
 ### Changed
+- **`getAuthType()` returns `ConcreteAuthType | null`**, adding `'service_credential'`. Type-level breaking for an exhaustive `switch` over the old `'api_key' | 'session'`; released as a minor because no runtime value changes for existing clients.
+- **The `OpsClient` constructor refuses `serviceCredential` and `accessToken`** with `ClientRefusedError` naming `forDelegation`. They are not on `OpsClientConfig` (now `Omit<HttpClientConfig, 'serviceCredential' | 'accessToken'>`).
 - **`@uluops/sdk-core` 0.24.0 → 0.25.0** (exact pin).
-- **`getAuthType()` returns `ConcreteAuthType | null`**, which adds `'service_credential'`. Type-level breaking for a caller with an exhaustive `switch` over the old `'api_key' | 'session'`.
-- **The `OpsClient` constructor refuses `serviceCredential` and `accessToken`** with `ClientRefusedError` naming `forDelegation`. They are not on `OpsClientConfig` (now `Omit<HttpClientConfig, 'serviceCredential' | 'accessToken'>`). Through the constructor they would have mixed with `loadCredentials()`: with `ULUOPS_API_KEY` set, sdk-core would refuse the combination, and without it a delegation client would be built on the ambient-credential path the spec rules out.
+- **Docs:** `retries` is documented as what it has always been, total attempts with the first try included (it was described as a retry count). The README says where an org-less call lands for each kind of client, and that a per-call `{ org: 'personal' }` does not override a constructor `orgSlug`. The sections that followed `## License` (discovery pages, projection allowlists, metric contracts) moved into the body and the table of contents.
 
 ### Not changed
-- **A per-call `{ org: '' }` still runs on the root** (any client, including a delegation root, which then uses the grant's default context): the org check is truthy, not `!== undefined`. Pre-existing and client-wide; recorded in review p1a2-r1, left for a separate change.
-- **`requestRaw` / `requestBinary` / `requestStream` on an org view send no `X-Org-Slug`** (documented at `withOrg` since ship run #48). They carry both delegation headers; a test pins the missing org.
+- **A per-call `{ org: '' }` still runs on the root** (any client; on a delegation root, the grant's default org): the org check is truthy, not `!== undefined`. Pre-existing and client-wide; left for a separate change.
+- **`requestRaw` / `requestBinary` / `requestStream` on an org view send no `X-Org-Slug`** (documented at `withOrg`). They carry both delegation headers; a test pins the missing org.
+- **A response that fails its schema still throws a raw `ZodError`** without the endpoint in its message. Wrapping it changes a documented error contract (apps catch `ZodError`), so it is a separate decision.
 
 ### Why
+- Design record: mcp-uluops-ai spec §6.2 (R1, R19, R7-H2, R13), checklist P1a-2; reviews tracker `-uluops-sdk-core` runs #14 and #16.
+- The options are read once (a snapshot) and only allowlisted fields are copied: in review, a getter or Proxy on the caller's options made validation and construction see different values, yielding a root at the production URL or one carrying `X-Org-Slug`.
 - A module-private flag, not a constructor parameter, marks the delegation construction. A second constructor argument would be public API, and a non-exported symbol in a public signature cannot be emitted in the declaration file.
 
 ## [8.1.0] - 2026-12-14

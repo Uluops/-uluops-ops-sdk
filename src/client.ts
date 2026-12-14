@@ -145,25 +145,24 @@ import type {
 export type OpsClientConfig = Omit<HttpClientConfig, 'serviceCredential' | 'accessToken'>;
 
 /**
- * Options for {@link OpsClient.forDelegation} (mcp-uluops-ai P1a-2, spec §6.2). A delegation root
+ * Options for {@link OpsClient.forDelegation}. A delegation root
  * is the remote MCP host calling the API for one user: the host's `ulsvc_` service credential
  * plus that user's `uloa_` access token.
  */
 export interface DelegationOptions {
   /**
-   * Required (R7-H2). A delegation root has no stdio caller that could rely on the production
-   * default, and the host calls the API over loopback.
+   * Required: a delegation root has no default API URL. The host calls the API over loopback.
    */
   baseUrl: string;
   /** The host's `ulsvc_` service credential, sent as `Authorization: Bearer`. */
   serviceCredential: string;
   /** The user's `uloa_` access token, sent as `X-Ulu-Access-Token`. */
   accessToken: string;
-  /** The user's IPv4 address, sent as `X-Forwarded-For` (R13). */
+  /** The user's IPv4 address, sent as `X-Forwarded-For`. */
   forwardedFor?: string;
   /** Request timeout in ms. */
   timeout?: number;
-  /** Total attempts per request. */
+  /** Total attempts per request, first try included (1 = no retry). */
   retries?: number;
   /** Enable debug logging. */
   debug?: boolean;
@@ -212,9 +211,10 @@ export interface LoginOptions {
 /**
  * Main SDK client for the UluOps platform API.
  *
- * Supports two authentication modes:
+ * Authentication:
  * - **API key**: Pass `apiKey` in config (stateless, recommended for CI/CD and scripts)
  * - **Session**: Call {@link OpsClient.login} with email/password (stateful, auto-refreshes tokens)
+ * - **Delegation root** (remote MCP host only): {@link OpsClient.forDelegation}
  *
  * @example
  * ```ts
@@ -223,7 +223,7 @@ export interface LoginOptions {
  * const projects = await client.projects.list();
  *
  * // Session auth
- * const client = new OpsClient({ baseUrl: 'https://api.uluops.com' });
+ * const client = new OpsClient({ baseUrl: 'https://api.uluops.ai/api/v1' });
  * await client.login('user@example.com', 'password');
  * ```
  */
@@ -280,25 +280,40 @@ export class OpsClient {
   }
 
   /**
-   * A root client for the remote MCP host acting for one user (mcp-uluops-ai P1a-2, spec §6.2,
-   * R1, R19). Every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token` and,
+   * A root client for the remote MCP host acting for one user. Every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token` and,
    * when given, `X-Forwarded-For`, to `baseUrl`.
    *
-   * - **No org.** The root sends no `X-Org-Slug`. `withOrg(org)` and per-call `{ org }` work
-   *   as on any client: the view adds `X-Org-Slug` beside both delegation headers, and the API
-   *   confines it to the grant's orgs (R19).
-   * - **`baseUrl` is required**, in the type and at runtime (R7-H2).
+   * - **Org.** The root sends no `X-Org-Slug`, so a call that names no org lands in the grant's
+   *   default org (never the personal org); `{ org: 'personal' }` is "no org" too. `withOrg(org)`
+   *   and per-call `{ org }` add `X-Org-Slug` beside both delegation headers, and the API confines
+   *   it to the grant's orgs.
+   * - **`baseUrl` is required**, in the type and at runtime.
    * - **Never calls `loadCredentials()`**: no env, `.env` or stored credential can join or
    *   replace the pair.
    * - **Nothing else is accepted.** An unknown option (`apiKey`, `orgSlug`, …) throws, as does a
    *   caller-supplied `X-Ulu-Access-Token` on any request (sdk-core).
-   * - **No shared state across roots.** Build one per request; rate-limit and refresh state is
-   *   per root.
+   * - **No shared state across roots.** Build one per request; rate-limit state is per root.
+   * - **A 401 may be the user's token.** The `auth_failure` event carries `accessTokenSent: true`.
+   *
+   * @param options - See {@link DelegationOptions}. Credentials are the prefix plus at least 16
+   *   base64url characters.
+   * @example
+   * ```ts
+   * const client = OpsClient.forDelegation({
+   *   baseUrl: 'http://127.0.0.1:3100/api/v1',
+   *   serviceCredential: process.env.MCP_SERVICE_CREDENTIAL!,
+   *   accessToken: userAccessToken,
+   *   forwardedFor: callerIp,
+   * });
+   * await client.projects.list({ org: 'acme' });
+   * ```
    *
    * @throws {ClientRefusedError} On a missing or malformed `baseUrl`, `serviceCredential`,
    *   `accessToken` or `forwardedFor`, or an option outside {@link DelegationOptions}.
    */
   static forDelegation(options: DelegationOptions): OpsClient {
+    // Design record: mcp-uluops-ai spec §6.2 (R1, R19 org via withOrg, R7-H2 baseUrl required,
+    // R13 forwardedFor); checklist P1a-2; review run #14 (options snapshot, fixed credentials).
     if (options === null || typeof options !== 'object') {
       throw new ClientRefusedError('forDelegation requires an options object');
     }

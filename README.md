@@ -87,10 +87,10 @@ for (const [domain, trend] of Object.entries(burndown.trends)) {
 
 ## Table of Contents
 
-- [Overview](#overview)
 - [Features](#features)
 - [Installation](#installation)
 - [Authentication](#authentication)
+  - [Delegation Root (remote MCP host)](#delegation-root-remote-mcp-host)
 - [TypeScript Support](#typescript-support)
 - [API Reference](#api-reference)
   - [Auth Operations](#auth-operations)
@@ -107,28 +107,17 @@ for (const [domain, trend] of Object.entries(burndown.trends)) {
 - [Advanced Usage](#advanced-usage)
 - [CLI](#cli)
 - [Input Validation](#input-validation)
+- [Discovery and Data Contracts](#discovery-and-data-contracts)
 - [Troubleshooting](#troubleshooting)
 - [License](#license)
 
-## Overview
-
-The UluOps SDK provides programmatic access to the UluOps platform API, enabling you to:
-
-- **Track Execution Runs**: Save agent, workflow, and pipeline results with scores, recommendations, and analysis
-- **Manage Issues**: Create, search, update, and track issues across projects
-- **Analyze Trends**: Get burndown charts, velocity metrics, and taxonomy distribution analytics
-- **Automate Workflows**: Integrate execution tracking into CI/CD and agent pipelines
-
-The SDK covers the full platform API surface across 8 operation domains with full TypeScript support.
-
 ## Features
 
-- **Full API Coverage**: auth, projects, runs, issues, analytics, taxonomy, orgs, and admin domains
-- **Type-Safe**: Complete TypeScript definitions; every response is Zod-parsed before it is returned. Write inputs are Zod-validated as a gate (the raw input is what goes to the wire, and the primary writers may pass `_skipClientValidation`) — see [Run Operations](#run-operations) for which fields each write validates
-- **Dual Authentication**: API key (preferred) and JWT session support
-- **Automatic Retries**: Exponential backoff for transient errors (502, 503, 504, 429, network failures)
-- **Error Hierarchy**: Typed errors for precise error handling
-- **Subpath Exports**: Import only what you need (`@uluops/ops-sdk/types`, `@uluops/ops-sdk/errors`)
+- **Coverage**: auth, projects, runs, issues, analytics, taxonomy, orgs and admin.
+- **Validation both ways**: every response is Zod-parsed before it is returned; write inputs are Zod-validated as a gate (the raw input is what goes to the wire, and the primary writers may pass `_skipClientValidation`); see [Run Operations](#run-operations) for which fields each write validates.
+- **Authentication**: API key (preferred), JWT session, or a delegation root for the remote MCP host.
+- **Retries**: exponential backoff for transient errors (502, 503, 504, 429, network failures).
+- **Typed errors**, and **subpath exports** (`@uluops/ops-sdk/types`, `@uluops/ops-sdk/errors`).
 
 ## Installation
 
@@ -157,7 +146,7 @@ bun add @uluops/ops-sdk zod
 
 ## Authentication
 
-The SDK supports two authentication methods, plus a delegation root for the remote MCP host (below). To get an API key, visit the [UluOps Dashboard](https://app.uluops.ai) or create one programmatically via `client.auth.createApiKey()`.
+The SDK authenticates with an API key or a session, or, for the remote MCP host only, as a delegation root (below). To get an API key, visit the [UluOps Dashboard](https://app.uluops.ai) or create one programmatically via `client.auth.createApiKey()`.
 
 ### API Key Authentication (Recommended)
 
@@ -174,6 +163,9 @@ const client = new OpsClient({
 console.log(client.isAuthenticated()); // true
 console.log(client.getAuthType()); // 'api_key'
 ```
+
+`getAuthType()` returns `'api_key' | 'session' | 'service_credential' | null` (the type is exported as
+`ConcreteAuthType`). `'service_credential'` is new in 8.2.0: an exhaustive `switch` over the result needs a case for it.
 
 ### Session-Based Authentication
 
@@ -199,7 +191,7 @@ await client.logout();
 
 > **Note:** Prefer `client.login()` over `client.auth.login()`. The latter only returns the token without installing it, requiring manual client construction.
 
-**Accounts with MFA (6.4.0).** For an account with TOTP or a passkey enrolled, `POST /auth/login`
+**Accounts with MFA.** For an account with TOTP or a passkey enrolled, `POST /auth/login`
 answers a *challenge*, not a session, and `client.login()` throws `MfaRequiredError` carrying
 `mfaChallengeToken`, `expiresAt` and `mfaMethods`. Complete it with the current code:
 
@@ -239,25 +231,33 @@ await client.login(email, password, { autoRefresh: false }); // session without 
 ### Delegation Root (remote MCP host)
 
 For the remote MCP host only: it calls the API for one user with its `ulsvc_` service credential and that user's
-`uloa_` access token (sdk-core 0.25.0). Build one root per request.
+`uloa_` access token. Build one root per request.
 
 ```typescript
 const client = OpsClient.forDelegation({
   baseUrl: 'http://127.0.0.1:3100/api/v1',  // required: there is no default
-  serviceCredential: 'ulsvc_...',            // Authorization: Bearer ulsvc_...
-  accessToken: 'uloa_...',                   // X-Ulu-Access-Token
+  serviceCredential: process.env.MCP_SERVICE_CREDENTIAL!, // Authorization: Bearer ulsvc_…
+  accessToken: userAccessToken,              // X-Ulu-Access-Token (uloa_…)
   forwardedFor: '203.0.113.9',               // optional: X-Forwarded-For
 });
 client.getAuthType();                        // 'service_credential'
-await client.projects.list({ org: 'acme' }); // adds X-Org-Slug: acme; the root itself sends no org
+await client.projects.list({ org: 'acme' }); // adds X-Org-Slug: acme
 ```
 
-The root sends no `X-Org-Slug`; a per-call `{ org }` or `withOrg` adds one, and the API confines it to the grant's
-orgs. It never calls `loadCredentials()`, so no env var, `.env` or stored credential can join the pair. It accepts
-only `baseUrl`, `serviceCredential`, `accessToken`, `forwardedFor`, `timeout`, `retries`, `debug` and
-`onSecurityEvent`; anything else (`apiKey`, `orgSlug`, …) throws `ClientRefusedError`, and so does a caller-supplied
-`X-Ulu-Access-Token` header. The public constructor refuses `serviceCredential` and `accessToken`, and `login()`, `loginWithTotp()` and `logout()` refuse on a delegation root: its credentials are fixed. A 401 here may be
-the user's token rather than the service credential: the `auth_failure` event carries `accessTokenSent: true`.
+- **A 401 may be the user's token, not your credential.** The access token is short-lived. The `auth_failure`
+  security event carries `accessTokenSent: true` on a delegation root; do not treat it as the service credential
+  failing.
+- **Which org a call lands in.** The root sends no `X-Org-Slug`. A per-call `{ org }` (or `withOrg`) adds one, and
+  the API confines it to the orgs the user granted. **A call that names no org lands in the grant's default org,
+  not the personal org** — and so does `{ org: 'personal' }`, which the SDK maps to "no org". To reach the user's
+  personal org, name it by its real slug.
+- **Credential format.** Both values are the prefix followed by at least 16 base64url characters; anything else
+  throws `ClientRefusedError` (the message names the field, never the value).
+- **Accepted options:** `baseUrl`, `serviceCredential`, `accessToken`, `forwardedFor`, `timeout`, `retries`,
+  `debug`, `onSecurityEvent`. Anything else (`apiKey`, `orgSlug`, …) throws, as does a caller-supplied
+  `X-Ulu-Access-Token` header.
+- **Fixed credentials.** It never calls `loadCredentials()`. The public constructor refuses `serviceCredential` and
+  `accessToken`, and `login()`, `loginWithTotp()` and `logout()` refuse on a delegation root.
 
 ### Credential Priority Chain
 
@@ -287,7 +287,7 @@ import type {
   Priority,
   Status,
   Severity,
-  IssueTypeRead, // the READ type of Issue['type'] (6.13.0) — open; IssueType is the closed write set
+  IssueTypeRead, // the READ type of Issue['type'] — open; IssueType is the closed write set
   // Issue history envelope (added in 3.2.0 — see CHANGELOG)
   IssueHistoryEnvelope,
   HistoryEvent,
@@ -385,7 +385,7 @@ const client = new OpsClient({
 
   // Connection settings (baseUrl defaults to https://api.uluops.ai/api/v1)
   timeout: 30000,              // Request timeout in ms (default: 30000; > 0 and <= 2147483647)
-  retries: 3,                  // Retry count for transient errors (default: 3)
+  retries: 3,                  // Total attempts per request, first try included (default: 3; 1 = no retry)
   debug: false,                // Enable debug logging
 
   // Multi-tenancy
@@ -421,8 +421,11 @@ await client.projects.list({ org: 'ulu-labs' });               // reads take it 
 await client.projects.list();                                  // → constructor orgSlug, else your personal org
 ```
 
-**Precedence on the wire, lowest to highest:** personal org (no header) < constructor `orgSlug`
-< per-call `org`. An API key **bound** to an org ignores both headers and answers
+**Precedence on the wire, lowest to highest:** no header < constructor `orgSlug` < per-call `org`. One exception:
+a per-call `{ org: 'personal' }` sends no per-call header, so it does **not** override a constructor `orgSlug`
+(that header is still sent); construct without `orgSlug` to reach the personal org. "No header" means the
+personal org for an API key or session; a key bound to an org means that org; and on a
+[delegation root](#delegation-root-remote-mcp-host) it means the grant's default org. An API key **bound** to an org ignores both headers and answers
 `403 ORG_ACCESS_DENIED` if they name a different org. The API never infers an org from a project
 name: a call that names no org creates or targets the *personal* project of that name, even when
 a work org has one by the same name (spec D2). Name the org.
@@ -431,7 +434,7 @@ These org-routing errors are worth branching on (all exported with type guards):
 
 | Code | Status | Guard | What to do |
 |---|---|---|---|
-| `INSUFFICIENT_ORG_ROLE` | 403 | `isInsufficientOrgRoleError` | Your role in that org is below `publisher`. **Do not retry without `org`** — an org-less retry files the work in your personal org; the API says so in the body (`details.applied: false`). |
+| `INSUFFICIENT_ORG_ROLE` | 403 | `isInsufficientOrgRoleError` | Your role in that org is below `publisher`. **Do not retry without `org`** — an org-less retry files the work in your personal org (on a delegation root, the grant's default org); the API says so in the body (`details.applied: false`). |
 | `ORG_ACCESS_DENIED` | 403 | `isOrgAccessDeniedError` | Not a member of that org, or your key is bound to a different one. Terminal. |
 | `PROJECT_REHOMED` | 410 | `isProjectRehomedError` | The project moved orgs. `err.details.target_org.slug` is where it lives — pass it as `org` and retry the same call. |
 | `SESSION_REQUIRED` | 403 | `isSessionRequiredError` | A session-only admin route refused an API key (D20). Log in; never mint another key to get past it. |
@@ -454,7 +457,8 @@ of such a file instead of refusing it. **Do not write `project` into a checkout 
 Two more refusals since 6.3.1 (security audit run #187): the walk never rises above your home
 directory (a file at `/` or `/Users` cannot become everyone's default), and a file owned by another
 user is refused (a shared parent directory is the planting vector). `"personal"` is also honoured as
-an explicit value — `{ org: 'personal' }` sends no header. On a scoped call the per-call org header
+an explicit value — `{ org: 'personal' }` sends no per-call header (see the exception under Precedence above). The
+match is exact: `'Personal'` is sent as a slug. On a scoped call the per-call org header
 is set last and an `X-Org-Slug`/`X-Org-Id` in `options.headers` is refused.
 
 The pieces it is built from are exported too: `findWorkspaceOrgFile(cwd)` (the bounded upward walk, returning the path of the `.uluops.json` that answered), `WORKSPACE_ORG_FILE` (the file name, `.uluops.json`) and `PERSONAL_ORG_SENTINEL` (`"personal"`, the value that stops the walk and means "no org"). Reach for them when a tool wants to report *which* file answered, as the CLI does.
@@ -942,7 +946,7 @@ List issues for a project with filters.
 > mode predicate. If you need to filter by mode, use one of the two list methods.
 
 ```typescript
-// {data, total} since 6.0.0 — `total` is the full matching count, for pagination
+// {data, total} — `total` is the full matching count, for pagination
 const { data: issues, total } = await client.projects.listIssues('my-project', {
   status: 'open',
   priority: 'critical',
@@ -1081,11 +1085,22 @@ Save a new execution run. Pass `{ _skipClientValidation: true }` as the second a
 | `definitionId` | `string` | No | Registry definition UUID for direct identity linkage |
 | `timestamp` | `string` | No | ISO 8601 timestamp override (defaults to server time) |
 | `definitionMinSubscription` | `SubscriptionTier` | No | Minimum subscription tier required for this definition |
-| `analysisRecords` | `AnalysisRecordInput[]` | No | Structured analysis records (v1.4.0) |
-| `analysisSummary` | `AnalysisSummaryInput \| AnalysisSummaryInput[]` | No | Single or per-agent array of analysis summaries (v1.8.1) |
-| `analysisSummary.explorationMaps` | `ExplorationMap[]` | No | Structural maps from explorer agents (v1.8.0) |
+| `analysisRecords` | `AnalysisRecordInput[]` | No | Structured analysis records |
+| `analysisSummary` | `AnalysisSummaryInput \| AnalysisSummaryInput[]` | No | Single or per-agent array of analysis summaries |
+| `analysisSummary.explorationMaps` | `ExplorationMap[]` | No | Structural maps from explorer agents |
 
-#### Rejected analysis (`analysisWrite.rejected`, 7.2.0; envelope-only validation, 7.3.0)
+#### Rejected analysis (`analysisWrite.rejected`)
+
+When `result.analysisWrite.rejected` is non-empty, the run **was** saved and one or more agents' analysis was not:
+
+- **Do not call `save()` again for a rejection.** The run exists; a second save creates a second run. Add the corrected analysis to this run with `client.runs.update` / `updateById`.
+- **Resend the agent's complete set.** `detail.issues` lists only the failing entries, but the rejection removed all of that agent's entries (`recordsRejected`, `summariesRejected`), and none of them were stored. Correct the failing ones and send every record and the summary for that agent, as `recordWriteMode: 'replace'` (the default) or `'merge'`; with nothing stored for the agent, both write the same rows. Sending only the corrected entries loses the rest.
+- **`reason` is an open string.** Branch on values you know and treat any other as "rejected, reason unknown"; never switch on it exhaustively. A new reason must not break an older SDK, which is why the schema is `string`, not an enum. Known values:
+  - `entry_invalid`: `detail` is `{ issues: [{ array, index, path, code, message }], issuesTotal, truncated? }` (at most 10 issues).
+  - `units_omitted`: the server itemizes at most 20 rejected units per save; this one row stands for the rest. `agentName` is `null` and `detail` is `{ unitsOmitted, recordsRejected, summariesRejected }`.
+- **`agentName` is the unit's key, not always an entry of `agents[]`.** On a single-agent run, entries without `agentName` take the server's default name (the definition or workflow name), which need not match `agents[].name`. It is `null` for an entry that is its own unit (an unreadable `agentName`, or a nameless entry on a multi-agent run, located by `detail.issues[].index`) and for the `units_omitted` row.
+- Absent and empty `rejected` both mean nothing was rejected.
+- **Read it on replays too.** A deduplicated replay (`deduplicated: true`, e.g. a retry after a lost response) carries the original save's `rejected[]`, rebuilt from storage, and may be the only response you see. Its `createdRecords` / `createdSummaries` are the run's live analysis rows at the time of the replay, not what the original call wrote. Before the server release, a replay's `analysisWrite` is `null`.
 
 **What changes, and when.** Once the server reports rejections (ops-api's "analysis never loses the run" release), it no longer fails a save over invalid analysis. It keeps the run, its issues and every other agent's analysis, and rejects **one agent's analysis as a unit**: an agent's records and summary are one judgement, so one bad entry rejects that agent's whole set, valid entries included. The save still answers `201` and reports the rejection in `analysisWrite.rejected`. Servers before that release never send the field; SDKs before 7.2.0 stripped it.
 
@@ -1118,15 +1133,6 @@ for (const r of rejected) {
 }
 ```
 
-- **Do not call `save()` again for a rejection.** The run exists; a second save creates a second run. Add the corrected analysis to this run with `client.runs.update` / `updateById`.
-- **Resend the agent's complete set.** `detail.issues` lists only the failing entries, but the rejection removed all of that agent's entries (`recordsRejected`, `summariesRejected`), and none of them were stored. Correct the failing ones and send every record and the summary for that agent, as `recordWriteMode: 'replace'` (the default) or `'merge'`; with nothing stored for the agent, both write the same rows. Sending only the corrected entries loses the rest.
-- **`reason` is an open string.** Branch on values you know and treat any other as "rejected, reason unknown"; never switch on it exhaustively. A new reason must not break an older SDK, which is why the schema is `string`, not an enum. Known values:
-  - `entry_invalid`: `detail` is `{ issues: [{ array, index, path, code, message }], issuesTotal, truncated? }` (at most 10 issues).
-  - `units_omitted`: the server itemizes at most 20 rejected units per save; this one row stands for the rest. `agentName` is `null` and `detail` is `{ unitsOmitted, recordsRejected, summariesRejected }`.
-- **`agentName` is the unit's key, not always an entry of `agents[]`.** On a single-agent run, entries without `agentName` take the server's default name (the definition or workflow name), which need not match `agents[].name`. It is `null` for an entry that is its own unit (an unreadable `agentName`, or a nameless entry on a multi-agent run, located by `detail.issues[].index`) and for the `units_omitted` row.
-- Absent and empty `rejected` both mean nothing was rejected.
-- **Read it on replays too.** A deduplicated replay (`deduplicated: true`, e.g. a retry after a lost response) carries the original save's `rejected[]`, rebuilt from storage, and may be the only response you see. Its `createdRecords` / `createdSummaries` are the run's live analysis rows at the time of the replay, not what the original call wrote. Before the server release, a replay's `analysisWrite` is `null`.
-
 #### What a run reviewed (`artifacts`, instance fields, `writer`)
 
 *(v7.4.0; needs ops-api b969e185 or later)* A run can record what each agent instance reviewed and at which revision. Build each artifact with `describeArtifact` from `@uluops/sdk-core/artifacts` **before the agent starts** (the hash is the revision at spawn), and never hand-write `repo`, `path` or `hash`: the tracker refuses a non-canonical form with a 400.
@@ -1158,7 +1164,7 @@ await client.runs.save({
 
 #### Convergence clustering (`clusterKey`)
 
-*(v5.12.0)* If your pipeline has a stage that adjudicates duplication — a merge,
+If your pipeline has a stage that adjudicates duplication — a merge,
 falsification or synthesis stage that decides several agents reported **one** defect —
 submit one recommendation **per agent** and tag them with a shared `clusterKey`, rather
 than collapsing them into a single row before submission.
@@ -1194,7 +1200,7 @@ const result = await client.runs.save({
       decision: 'PASS',
       summary: 'Code quality is strong — minor naming inconsistencies in utils/',
       model: 'sonnet',
-      harness: 'claude-code', // producing CLI/runtime (v5.2.0) — free string; claude-code | codex | opencode | gemini-cli | uluops-core
+      harness: 'claude-code', // producing CLI/runtime — free string; claude-code | codex | opencode | gemini-cli | uluops-core
       tokens: {
         inputTokens: 1000,
         outputTokens: 500,
@@ -1287,7 +1293,7 @@ List runs for a project.
 | `offset` | `number` | No | Pagination offset |
 
 ```typescript
-// {data, total} since 6.0.0
+// {data, total}
 const { data: runs, total } = await client.runs.listByProject('my-project', {
   workflowType: 'ship',
   limit: 10,
@@ -1465,7 +1471,7 @@ for (const [agent, p] of Object.entries(plan.byAgent)) {
 
 #### `client.runs.updateById(runId, input, options?)`
 
-Update run metadata by run UUID (alternative to `update` which uses project+runNumber). Supports post-hoc enrichment with structured analysis data (v1.7.0) under the same per-agent write semantics (`recordWriteMode` replace/merge) and echo assertion as `update` — and, like `update`, discards the echo on success; use `updateByIdWithEcho` to see it. Accepts `{ _skipClientValidation: true }` option.
+Update run metadata by run UUID (alternative to `update` which uses project+runNumber). Supports post-hoc enrichment with structured analysis data under the same per-agent write semantics (`recordWriteMode` replace/merge) and echo assertion as `update` — and, like `update`, discards the echo on success; use `updateByIdWithEcho` to see it. Accepts `{ _skipClientValidation: true }` option.
 
 ```typescript
 // Basic metadata update
@@ -1473,7 +1479,7 @@ const run = await client.runs.updateById('run-uuid-here', {
   agents: [{ name: 'code-validator', score: 92 }],
 });
 
-// Enrich with per-agent analysis summaries (v1.7.1)
+// Enrich with per-agent analysis summaries
 const run = await client.runs.updateById('run-uuid-here', {
   analysisSummary: [
     { agentName: 'epictetus-analyst', decision: 'FACTUAL', score: 82,
@@ -1488,7 +1494,7 @@ const run = await client.runs.updateById('run-uuid-here', {
   ],
 });
 
-// Enrich with explorer structural maps (v1.8.0)
+// Enrich with explorer structural maps
 const run = await client.runs.updateById('run-uuid-here', {
   analysisSummary: {
     agentName: 'bateson-explorer', decision: 'EXPLORED', score: 0,
@@ -1513,7 +1519,7 @@ await client.runs.delete('run-uuid-here');
 
 #### `client.runs.getAnalysis(runId)`
 
-Get structured analysis records and summaries for a specific run (v0.3.0).
+Get structured analysis records and summaries for a specific run.
 
 ```typescript
 const analysis = await client.runs.getAnalysis('run-uuid-here');
@@ -1522,11 +1528,11 @@ console.log(analysis.summaries); // Per-agent system metrics, epistemic assessme
 console.log(analysis.rejections, analysis.rejectionsTotal); // 7.2.0: analysis rejected at save time, each with createdAt
 ```
 
-`rejections` lists what the save rejected (see [Rejected analysis](#rejected-analysis-analysiswriterejected-720)). A rejection is never superseded: if the agent's analysis was added later with `update`, both the rejection and the live analysis appear. `rejectionsTotal` counts rejection rows, not agents: a `units_omitted` row stands for several units. Both fields are absent from servers that do not report rejections yet.
+`rejections` lists what the save rejected (see [Rejected analysis](#rejected-analysis-analysiswriterejected)). A rejection is never superseded: if the agent's analysis was added later with `update`, both the rejection and the live analysis appear. `rejectionsTotal` counts rejection rows, not agents: a `units_omitted` row stands for several units. Both fields are absent from servers that do not report rejections yet.
 
 #### `client.runs.getProjectAnalysis(projectId, query)`
 
-Get analysis summaries for a project over time (v0.3.0).
+Get analysis summaries for a project over time.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -1547,9 +1553,7 @@ data.forEach(s => console.log(s.decision, s.systemMetrics));
 
 #### `client.runs.queryAnalysisRecords(query)`
 
-F02 analysis attribution: set `agentType` on each record or summary for an unregistered agent (for example, `{ agentName: 'local-map', agentType: 'explorer', decision: 'TRACED' }`). With multiple agents, name the agent explicitly. The API resolves registered agents at the saved execution version and rejects a conflicting declaration. Read `agentTypeSource` (`registry`, `declared`, `unresolved`, historical `inferred` or null) alongside `agentTypeDefinitionId` and `agentTypeDefinitionVersion`. Legacy inferred attribution reads as `unknown`; filter with `{ agentType: 'unknown' }` to find it. Later registry changes do not relabel saved analysis. These fields require an API that persists analysis attribution; older responses remain accepted, with missing provenance left unknown.
-
-Cross-project query for analysis records with filters (v0.3.0).
+Cross-project query for analysis records with filters.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -1568,6 +1572,8 @@ const { data, total } = await client.runs.queryAnalysisRecords({
 // data[0]: { recordType, recordId, title, classification, severity, data: { ... } }
 console.log(`Found ${total} records`);
 ```
+
+**Agent type attribution (F02).** Set `agentType` on each record or summary for an unregistered agent (for example, `{ agentName: 'local-map', agentType: 'explorer', decision: 'TRACED' }`). With multiple agents, name the agent explicitly. The API resolves registered agents at the saved execution version and rejects a conflicting declaration. Read `agentTypeSource` (`registry`, `declared`, `unresolved`, historical `inferred` or null) alongside `agentTypeDefinitionId` and `agentTypeDefinitionVersion`. Legacy inferred attribution reads as `unknown`; filter with `{ agentType: 'unknown' }` to find it. Later registry changes do not relabel saved analysis. These fields require an API that persists analysis attribution; older responses remain accepted, with missing provenance left unknown.
 
 #### `client.runs.getAgentRunsAnalysis(agentName, query)`
 
@@ -1702,7 +1708,7 @@ const issues = await client.issues.search({
 });
 ```
 
-> **`Issue['type']` is open on reads (6.13.0).** A read returns `IssueTypeRead | null`
+> **`Issue['type']` is open on reads.** A read returns `IssueTypeRead | null`
 > (`IssueType | (string & {})`), not `IssueType`: the API holds values outside the universal set,
 > and a closed read schema rejected those issues outright. A `switch` on `issue.type` that relied
 > on exhaustiveness (a `never` default) needs a `default` branch. Writes (`create`, `update`) stay
@@ -2431,10 +2437,6 @@ Or configure globally in `~/.uluops/.env`.
 
 The SDK provides typed error classes for precise error handling:
 
-Authorized `runs.get`, `runs.getLatest`, and `runs.getDetails` reads may include `editCapabilities` (`RunEditCapabilities`). It describes the current actor's permission, mutable and immutable fields, unchanged-only fields, UUID-only archive fields, required role and denial reason using camelCase API request keys. Read-scoped API keys receive `canUpdate: false` and `denialReason: INSUFFICIENT_SCOPE`, even when their actor has publisher/owner membership. An absent capability object means unknown (older producer), and writes always recheck authorization and policy. `previewScope: 'analysis-only'` means update previews do not validate metadata or quality edits. Run identity and timestamp are immutable; recorded zero scores and false gate results are immutable too. Identical recorded values may be echoed, but cannot be cleared. Agent enrichment still follows existing agent update restrictions. `recordWriteMode` is a conditional option requiring analysis records, rather than an independently mutable run field. Archive metadata is supported by UUID updates; the API ignores archive fields on project + run number updates.
-
-For a finalized run, changing an already recorded `averageScore` or `allGatesPassed` returns `FINALIZED_RUN_FIELD_IMMUTABLE` with `details.immutableField` and `details.applicationState: 'not_applied'`. Use `isFinalizedRunFieldImmutableError(error)` to narrow the details; read the run before deciding on any further update. Token and analysis enrichment remain available. API cause codes, safe details and request IDs are preserved on the typed error when supplied by the server.
-
 ```typescript
 import {
   OpsApiError,
@@ -2567,6 +2569,12 @@ The API enforces the following payload limits:
 
 Requests exceeding these limits will receive a `413 Payload Too Large` or `422 Unprocessable Entity` response.
 
+### Run edits: `editCapabilities` and finalized runs
+
+Authorized `runs.get`, `runs.getLatest`, and `runs.getDetails` reads may include `editCapabilities` (`RunEditCapabilities`). It describes the current actor's permission, mutable and immutable fields, unchanged-only fields, UUID-only archive fields, required role and denial reason using camelCase API request keys. Read-scoped API keys receive `canUpdate: false` and `denialReason: INSUFFICIENT_SCOPE`, even when their actor has publisher/owner membership. An absent capability object means unknown (older producer), and writes always recheck authorization and policy. `previewScope: 'analysis-only'` means update previews do not validate metadata or quality edits. Run identity and timestamp are immutable; recorded zero scores and false gate results are immutable too. Identical recorded values may be echoed, but cannot be cleared. Agent enrichment still follows existing agent update restrictions. `recordWriteMode` is a conditional option requiring analysis records, rather than an independently mutable run field. Archive metadata is supported by UUID updates; the API ignores archive fields on project + run number updates.
+
+For a finalized run, changing an already recorded `averageScore` or `allGatesPassed` returns `FINALIZED_RUN_FIELD_IMMUTABLE` with `details.immutableField` and `details.applicationState: 'not_applied'`. Use `isFinalizedRunFieldImmutableError(error)` to narrow the details; read the run before deciding on any further update. Token and analysis enrichment remain available. API cause codes, safe details and request IDs are preserved on the typed error when supplied by the server.
+
 ## Input Validation
 
 The SDK includes Zod-based runtime validators for all mutating operations. Import them from `@uluops/ops-sdk/config`:
@@ -2680,6 +2688,156 @@ const config = loadConfig();
 console.log(config.baseUrl);
 ```
 
+## Discovery and Data Contracts
+
+### Discovery pages (F15 / page-v1)
+
+Authenticated `GET /api/v1/capabilities` advertises `contracts.discovery: ["page-v1"]`.
+Agent-name discovery additionally requires `contracts.agentDiscovery: ["recorded-v1"]`;
+older APIs do not imply F07 support merely by advertising F15 pages.
+Select `format=page` on the endpoints below to receive
+`{data,total,count,limit,offset,hasMore}`. `count` is the number on this page;
+`total` counts the same authorized and filtered dataset. `hasMore` is
+`offset + data.length < total`. SDK/MCP omit the redundant `count`.
+
+Defaults are limit 50 and offset 0; limit must be an integer 1–100 and offset
+an integer 0–9007199254740991. Malformed, fractional, negative or unsafe values
+are rejected rather than truncated. An offset at or past the total returns an
+empty page and `hasMore=false`. Exhaustive offset traversal is guaranteed for
+a fixed dataset; concurrent writes are not snapshot-isolated.
+
+| Endpoint | Additional controls | Default order |
+|---|---|---|
+| `/projects` | `search`, `sortBy=name/createdAt`, `sortOrder=asc/desc` | name asc, id asc |
+| `/projects/:id/issues` | `workflowType`, `classified`, `sortBy=createdAt/priority`, `sortOrder` | priority asc, createdAt desc, id asc |
+| `/issues/search` | `offset`, `sortBy=createdAt/priority`, `sortOrder` | relevance desc, timesSeen desc, id asc; wildcard uses timesSeen desc, updatedAt desc, id asc |
+| `/runs/project/:projectId` | `showArchived`, `sortBy=runNumber`, `sortOrder` | runNumber desc, id asc |
+| `/analysis/records` | `project` name/UUID and `runId` UUID | createdAt asc, id asc |
+| `/projects/:id/analysis` | existing agent/type/decision filters | run timestamp desc, summary id asc |
+| `/agents/:name/runs-analysis` | existing project/decision filters | run timestamp desc, summary id asc |
+| `/agents/discovery` | `project`, `days` (1–365), literal `search` | binary agent-name asc |
+
+The F15 page endpoints above accept `fields` as a comma-separated list of
+public **output** names in camelCase. Search, sort and projection require `format=page`. Omitting
+`fields` retains the endpoint's existing projection; an empty list selects
+only `id`. Identity and page metadata are always retained. Unknown/private
+fields and unsupported sorts return validation errors. Projection follows
+authorization, filtering and pagination and never changes database access.
+`/agents/discovery` has a fixed `{name}` row shape and does not accept field
+projection; undeclared query controls are rejected.
+Explicit sorts always end with immutable id asc; when only `sortOrder` is
+provided it controls the endpoint's default primary key (analysis has no sort
+controls). Optional public fields absent from a row remain absent.
+
+Project search is a case-insensitive literal substring of `name` (the canonical
+project slug; there is no separate slug column). Whitespace is no filter;
+`%`, `_`, quotes and backslashes are literals, never query syntax.
+Issue `workflowType` matches an occurrence in that workflow using EXISTS,
+so repeated occurrences cannot duplicate rows. `classified=true` means a
+non-null `failureCode`; false means null. `failureMode` and all other issue
+filters apply identically to row and count queries. Full-text search chooses
+strict versus relaxed matching from the total, never from the current page.
+
+Referenced projects/runs must be visible in the authenticated org, and a
+selected run must belong to the selected project. Archived runs stay excluded
+unless `showArchived=true`; malformed booleans are rejected in page format.
+Existing analysis-summary archive policy is unchanged.
+
+Issue routes intentionally support legacy global system-key reads. A new
+paged request with a system credential and an explicit `X-Org-Id` or
+`X-Org-Slug` is refused with 403 `UNSUPPORTED_SYSTEM_ORG_SCOPE`; use org-bound
+credentials for scoped discovery. The server never silently ignores a
+requested scope. Ordinary and org-bound keys use existing org authorization.
+
+#### Using `client.discovery.*` (and legacy compatibility)
+
+Legacy endpoint envelopes, SDK list methods, and MCP calls without `format`
+retain their existing shapes. `search_issues` retains its array default and
+20-result default; opted-in pages default to 50. The SDK's additive
+`client.discovery.*` methods negotiate on the current scoped client for every
+operation and raise `UnsupportedContractError` if page-v1 is unavailable.
+They do not retry using legacy semantics or cache capabilities across orgs.
+MCP new search/sort/projection/archive/scope inputs require `format=page`.
+`query_issues` also exposes offset and repairs workflow/classified forwarding
+on its existing path.
+
+This release explicitly uses offsets instead of adding cursors to every list.
+Project-log and org-audit cursors remain opaque and unchanged. Agent discovery
+uses the same page-v1 capability for recorded-run names.
+
+```typescript
+const page = await client.discovery.listProjects({
+  search: 'billing', sortBy: 'createdAt', sortOrder: 'desc',
+  fields: ['name'], limit: 50, offset: 0,
+}, { org: 'acme' });
+for (const project of page.data) console.log(project.id, project.name);
+// Next offset: page.offset + page.data.length, while page.hasMore.
+await client.discovery.queryIssues('billing', { workflowType: 'ship', classified: true });
+await client.discovery.listRuns('billing', { includeArchived: true });
+await client.discovery.queryAnalysisRecords({ project: 'billing', runId });
+const agents = await client.discovery.listAgents({ search: 'scratch', days: 90, limit: 50 });
+// Next offset: agents.offset + agents.data.length, while agents.hasMore.
+```
+
+Agent discovery returns distinct names recorded in the selected run-history
+window, not configured agents or an allowlist. Search is a case-insensitive
+literal substring (`%`, `_` and backslash have no wildcard meaning). It
+defaults to the last 30 days and uses the same page-v1 limits and metadata as
+other discovery pages.
+
+Other page methods: `searchIssues`, `getProjectAnalysis`, `getAgentRunsAnalysis`.
+Rows are typed `Partial<T> & {id:string}` because projection may omit any other field.
+The SDK maps `includeArchived` to API `showArchived` and preserves other camelCase keys.
+
+### Public projection allowlists
+
+- Projects: `id,name,domain,ownerId,orgId,createdAt,updatedAt`.
+- Issues: `id,projectId,authorId,fingerprint,semanticFingerprint,title,status,priority,severity,failureCode,failureDomain,failureMode,failureSeverityCode,category,agent,type,filePath,lineNumber,timesSeen,firstSeenRunId,lastSeenRunId,resolvedAt,resolutionRunId,mergedFromProjectId,mergedIntoIssueId,description,effectiveDescription,createdAt,updatedAt`.
+- Runs: `id,projectId,runNumber,workflowType,timestamp,allGatesPassed,averageScore,archivedAt,archiveReason,createdAt,totalRecommendations,criticalCount,highCount,suggestedCount,backlogCount,agentScores`.
+- Analysis records: `id,runId,agentName,agentType,agentTypeSource,agentTypeDefinitionId,agentTypeDefinitionVersion,recordType,recordId,title,classification,severity,recordData,createdAt`.
+- Analysis summaries: `id,runId,agentName,agentType,agentTypeSource,agentTypeDefinitionId,agentTypeDefinitionVersion,decision,score,decisionVocabulary,systemMetrics,categoryScores,epistemicAssessment,auditImplications,explorationMaps,createdAt`.
+- Agent analysis: summary fields plus `runNumber,runTimestamp,workflowType,snapshotScore`.
+
+### Quality metric contracts (F04)
+
+Agent performance/lifecycle response types preserve optional `scoreThresholdPassRate`, `metricBasis`, `denominator`, `unit`, `threshold`, and `scoreScale`. Metadata is absent on older producers, never fabricated by the SDK. The rate is a raw-score threshold percentage, not a gate rate; `passRate` remains its legacy alias. Scoreless populations have null rates.
+
+#### F12 pricing coverage (opt-in)
+
+`coverage-v1` separates supported model pricing from unpriced observations.
+`pricedCost` is in microdollars and is null when no snapshots have a supported
+model; a supported zero-token snapshot costs zero. `pricedCostDisplay` preserves
+the existing dollar formatting. Estimates never contribute to priced totals.
+
+Run coverage partitions distinct runs: a run is fully priced only if every
+snapshot in that population has a supported model. A mixed run counts once as
+unpriced but retains its priced snapshots' cost. Snapshot and token counts also
+partition independently; coverage values are ratios, or null for an empty
+denominator. Group run counts can overlap across groups.
+
+The configured table supports `haiku`, `sonnet`, `opus`, `claude-3-<tier>`, and
+their dated IDs (`20240307` for Haiku, `20240229` for Sonnet/Opus). Whitespace and
+case normalize for lookup; output retains the original identity. Other IDs,
+including newer and provider-prefixed models, remain unpriced pending an explicit
+rate-table review. The table was last verified on 2025-03-27; its source/date are
+returned. This is model-rate coverage, not verified billing or complete token
+telemetry: null token fields retain legacy zero handling.
+
+Legacy cost defaults remain unchanged. Removal requires a separately authorized
+next major and at least 90 days' notice after supported consumers are available.
+
+```ts
+const coverage = await client.analytics.getByMetric('cost_analysis', {
+  pricingContract: 'coverage-v1',
+  // estimateModel: 'sonnet', // optional, unpriced snapshots only
+}, { org: 'ulu-labs' });
+```
+The SDK negotiates pricing capability in the scoped operation and validates
+the coverage response. Absent support raises `UnsupportedContractError`; auth
+errors retain their meaning. No fallback request is made. The exported
+`CostCoverageResult` type describes the response; generic `getByMetric` continues
+to return `unknown` because other metric responses remain heterogeneous.
+
 ## Troubleshooting
 
 ### Peer dependency conflict (zod)
@@ -2752,157 +2910,3 @@ ULUOPS_DEBUG=true node app.js
 ## License
 
 MIT License - see [LICENSE](./LICENSE) for details.
-
-## Quality metric contracts (F04)
-
-Agent performance/lifecycle response types preserve optional `scoreThresholdPassRate`, `metricBasis`, `denominator`, `unit`, `threshold`, and `scoreScale`. Metadata is absent on older producers, never fabricated by the SDK. The rate is a raw-score threshold percentage, not a gate rate; `passRate` remains its legacy alias. Scoreless populations have null rates.
-
-### F12 pricing coverage (opt-in)
-
-`coverage-v1` separates supported model pricing from unpriced observations.
-`pricedCost` is in microdollars and is null when no snapshots have a supported
-model; a supported zero-token snapshot costs zero. `pricedCostDisplay` preserves
-the existing dollar formatting. Estimates never contribute to priced totals.
-
-Run coverage partitions distinct runs: a run is fully priced only if every
-snapshot in that population has a supported model. A mixed run counts once as
-unpriced but retains its priced snapshots' cost. Snapshot and token counts also
-partition independently; coverage values are ratios, or null for an empty
-denominator. Group run counts can overlap across groups.
-
-The configured table supports `haiku`, `sonnet`, `opus`, `claude-3-<tier>`, and
-their dated IDs (`20240307` for Haiku, `20240229` for Sonnet/Opus). Whitespace and
-case normalize for lookup; output retains the original identity. Other IDs,
-including newer and provider-prefixed models, remain unpriced pending an explicit
-rate-table review. The table was last verified on 2025-03-27; its source/date are
-returned. This is model-rate coverage, not verified billing or complete token
-telemetry: null token fields retain legacy zero handling.
-
-Legacy cost defaults remain unchanged. Removal requires a separately authorized
-next major and at least 90 days' notice after supported consumers are available.
-
-```ts
-const coverage = await client.analytics.getByMetric('cost_analysis', {
-  pricingContract: 'coverage-v1',
-  // estimateModel: 'sonnet', // optional, unpriced snapshots only
-}, { org: 'ulu-labs' });
-```
-The SDK negotiates pricing capability in the scoped operation and validates
-the coverage response. Absent support raises `UnsupportedContractError`; auth
-errors retain their meaning. No fallback request is made. The exported
-`CostCoverageResult` type describes the response; generic `getByMetric` continues
-to return `unknown` because other metric responses remain heterogeneous.
-
-
-## Discovery pages (F15 / page-v1)
-
-Authenticated `GET /api/v1/capabilities` advertises `contracts.discovery: ["page-v1"]`.
-Agent-name discovery additionally requires `contracts.agentDiscovery: ["recorded-v1"]`;
-older APIs do not imply F07 support merely by advertising F15 pages.
-Select `format=page` on the endpoints below to receive
-`{data,total,count,limit,offset,hasMore}`. `count` is the number on this page;
-`total` counts the same authorized and filtered dataset. `hasMore` is
-`offset + data.length < total`. SDK/MCP omit the redundant `count`.
-
-Defaults are limit 50 and offset 0; limit must be an integer 1–100 and offset
-an integer 0–9007199254740991. Malformed, fractional, negative or unsafe values
-are rejected rather than truncated. An offset at or past the total returns an
-empty page and `hasMore=false`. Exhaustive offset traversal is guaranteed for
-a fixed dataset; concurrent writes are not snapshot-isolated.
-
-| Endpoint | Additional controls | Default order |
-|---|---|---|
-| `/projects` | `search`, `sortBy=name/createdAt`, `sortOrder=asc/desc` | name asc, id asc |
-| `/projects/:id/issues` | `workflowType`, `classified`, `sortBy=createdAt/priority`, `sortOrder` | priority asc, createdAt desc, id asc |
-| `/issues/search` | `offset`, `sortBy=createdAt/priority`, `sortOrder` | relevance desc, timesSeen desc, id asc; wildcard uses timesSeen desc, updatedAt desc, id asc |
-| `/runs/project/:projectId` | `showArchived`, `sortBy=runNumber`, `sortOrder` | runNumber desc, id asc |
-| `/analysis/records` | `project` name/UUID and `runId` UUID | createdAt asc, id asc |
-| `/projects/:id/analysis` | existing agent/type/decision filters | run timestamp desc, summary id asc |
-| `/agents/:name/runs-analysis` | existing project/decision filters | run timestamp desc, summary id asc |
-| `/agents/discovery` | `project`, `days` (1–365), literal `search` | binary agent-name asc |
-
-The F15 page endpoints above accept `fields` as a comma-separated list of
-public **output** names in camelCase. Search, sort and projection require `format=page`. Omitting
-`fields` retains the endpoint's existing projection; an empty list selects
-only `id`. Identity and page metadata are always retained. Unknown/private
-fields and unsupported sorts return validation errors. Projection follows
-authorization, filtering and pagination and never changes database access.
-`/agents/discovery` has a fixed `{name}` row shape and does not accept field
-projection; undeclared query controls are rejected.
-Explicit sorts always end with immutable id asc; when only `sortOrder` is
-provided it controls the endpoint's default primary key (analysis has no sort
-controls). Optional public fields absent from a row remain absent.
-
-Project search is a case-insensitive literal substring of `name` (the canonical
-project slug; there is no separate slug column). Whitespace is no filter;
-`%`, `_`, quotes and backslashes are literals, never query syntax.
-Issue `workflowType` matches an occurrence in that workflow using EXISTS,
-so repeated occurrences cannot duplicate rows. `classified=true` means a
-non-null `failureCode`; false means null. `failureMode` and all other issue
-filters apply identically to row and count queries. Full-text search chooses
-strict versus relaxed matching from the total, never from the current page.
-
-Referenced projects/runs must be visible in the authenticated org, and a
-selected run must belong to the selected project. Archived runs stay excluded
-unless `showArchived=true`; malformed booleans are rejected in page format.
-Existing analysis-summary archive policy is unchanged.
-
-Issue routes intentionally support legacy global system-key reads. A new
-paged request with a system credential and an explicit `X-Org-Id` or
-`X-Org-Slug` is refused with 403 `UNSUPPORTED_SYSTEM_ORG_SCOPE`; use org-bound
-credentials for scoped discovery. The server never silently ignores a
-requested scope. Ordinary and org-bound keys use existing org authorization.
-
-## Public projection allowlists
-
-- Projects: `id,name,domain,ownerId,orgId,createdAt,updatedAt`.
-- Issues: `id,projectId,authorId,fingerprint,semanticFingerprint,title,status,priority,severity,failureCode,failureDomain,failureMode,failureSeverityCode,category,agent,type,filePath,lineNumber,timesSeen,firstSeenRunId,lastSeenRunId,resolvedAt,resolutionRunId,mergedFromProjectId,mergedIntoIssueId,description,effectiveDescription,createdAt,updatedAt`.
-- Runs: `id,projectId,runNumber,workflowType,timestamp,allGatesPassed,averageScore,archivedAt,archiveReason,createdAt,totalRecommendations,criticalCount,highCount,suggestedCount,backlogCount,agentScores`.
-- Analysis records: `id,runId,agentName,agentType,agentTypeSource,agentTypeDefinitionId,agentTypeDefinitionVersion,recordType,recordId,title,classification,severity,recordData,createdAt`.
-- Analysis summaries: `id,runId,agentName,agentType,agentTypeSource,agentTypeDefinitionId,agentTypeDefinitionVersion,decision,score,decisionVocabulary,systemMetrics,categoryScores,epistemicAssessment,auditImplications,explorationMaps,createdAt`.
-- Agent analysis: summary fields plus `runNumber,runTimestamp,workflowType,snapshotScore`.
-
-## Compatibility and rollout
-
-Legacy endpoint envelopes, SDK list methods, and MCP calls without `format`
-retain their existing shapes. `search_issues` retains its array default and
-20-result default; opted-in pages default to 50. The SDK's additive
-`client.discovery.*` methods negotiate on the current scoped client for every
-operation and raise `UnsupportedContractError` if page-v1 is unavailable.
-They do not retry using legacy semantics or cache capabilities across orgs.
-MCP new search/sort/projection/archive/scope inputs require `format=page`.
-`query_issues` also exposes offset and repairs workflow/classified forwarding
-on its existing path.
-
-This release explicitly uses offsets instead of adding cursors to every list.
-Project-log and org-audit cursors remain opaque and unchanged. Agent discovery
-uses the same page-v1 capability for recorded-run names.
-
-Rollout: publish the tolerant SDK, deploy the capability-producing API, then
-publish/select the new MCP. Keep previous packages available; client rollback
-uses the old methods/tools. API rollback makes new clients refuse unsupported
-pages truthfully. No schema migration or legacy default flip is required.
-
-```typescript
-const page = await client.discovery.listProjects({
-  search: 'billing', sortBy: 'createdAt', sortOrder: 'desc',
-  fields: ['name'], limit: 50, offset: 0,
-}, { org: 'acme' });
-for (const project of page.data) console.log(project.id, project.name);
-// Next offset: page.offset + page.data.length, while page.hasMore.
-await client.discovery.queryIssues('billing', { workflowType: 'ship', classified: true });
-await client.discovery.listRuns('billing', { includeArchived: true });
-await client.discovery.queryAnalysisRecords({ project: 'billing', runId });
-const agents = await client.discovery.listAgents({ search: 'scratch', days: 90, limit: 50 });
-// Next offset: agents.offset + agents.data.length, while agents.hasMore.
-```
-
-Agent discovery returns distinct names recorded in the selected run-history
-window, not configured agents or an allowlist. Search is a case-insensitive
-literal substring (`%`, `_` and backslash have no wildcard meaning). It
-defaults to the last 30 days and uses the same page-v1 limits and metadata as
-other discovery pages.
-
-Other page methods: `searchIssues`, `getProjectAnalysis`, `getAgentRunsAnalysis`.
-Rows are typed `Partial<T> & {id:string}` because projection may omit any other field.
-The SDK maps `includeArchived` to API `showArchived` and preserves other camelCase keys.

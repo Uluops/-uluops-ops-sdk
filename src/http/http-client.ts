@@ -23,6 +23,7 @@ export type {
   SecurityEventType,
   SecurityEventHandler,
   AuthType,
+  ConcreteAuthType,
   AuthFailureEvent,
   RedirectRejectedEvent,
   TokenRefreshFailedEvent,
@@ -73,7 +74,7 @@ export interface HttpClientConfig {
   baseUrl?: string;
   /** Request timeout in ms */
   timeout?: number;
-  /** Number of retries for transient errors */
+  /** Total attempts per request for transient errors, first try included (default 3; 1 = no retry) */
   retries?: number;
   /** Enable debug logging */
   debug?: boolean;
@@ -104,7 +105,7 @@ export interface HttpClientConfig {
   /**
    * The end user's IPv4 address, sent as `X-Forwarded-For` on every request
    * (org-scoped `withOrg` views included). For a server that calls the API on
-   * a user's behalf (the remote MCP, mcp-uluops-ai spec §6.2), so the API's
+   * a user's behalf (the remote MCP host), so the API's
    * per-IP limits and audit see the user, not the server. The API trusts the
    * header only from a proxy it is configured to trust (ops-api: loopback).
    *

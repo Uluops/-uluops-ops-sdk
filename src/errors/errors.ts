@@ -122,7 +122,8 @@ export function isFinalizedRunFieldImmutableError(err: unknown): err is _SdkApiE
  * (`publisher`). On tracker writes the API rewrites the body: `details.applied`
  * is `false` and the message forbids retrying without `org`. DO NOT retry the
  * same call without an org: an org-less retry does not "fall back", it files
- * the work in the caller's PERSONAL org (spec §3.1, S6).
+ * the work in the caller's PERSONAL org (spec §3.1, S6), or, on a
+ * `OpsClient.forDelegation` root, in the grant's default org.
  */
 export const INSUFFICIENT_ORG_ROLE = 'INSUFFICIENT_ORG_ROLE' as const;
 /** 403 — the caller is not a member of the org named by `org` / `orgSlug`, or the key is bound to a different org. */
