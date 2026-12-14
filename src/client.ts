@@ -302,27 +302,61 @@ export class OpsClient {
     if (options === null || typeof options !== 'object') {
       throw new ClientRefusedError('forDelegation requires an options object');
     }
-    const unknown = Object.keys(options).filter((k) => !DELEGATION_OPTION_KEYS.has(k));
+    // One read of the caller's object, before anything else: validation and construction both
+    // use this snapshot, and no caller getter or Proxy trap runs once the construction flag is up
+    // (review p1a2-r1: a second read let a getter drop baseUrl, a Proxy add orgSlug, or a nested
+    // `new OpsClient` take the delegation branch).
+    const snapshot: Record<string, unknown> = { ...options };
+    const unknown = Object.keys(snapshot).filter((k) => !DELEGATION_OPTION_KEYS.has(k));
     if (unknown.length > 0) {
       throw new ClientRefusedError(
         `forDelegation does not accept ${unknown.join(', ')}; a delegation root carries only the service credential, the user's access token and forwardedFor`,
         { field: unknown[0] }
       );
     }
-    if (typeof options.baseUrl !== 'string' || options.baseUrl === '') {
+    const o = snapshot as Partial<DelegationOptions>;
+    if (typeof o.baseUrl !== 'string' || o.baseUrl === '') {
       throw new ClientRefusedError('forDelegation requires baseUrl: a delegation root has no default API URL', { field: 'baseUrl' });
     }
-    if (options.accessToken === undefined) {
+    if (o.accessToken === undefined) {
       throw new ClientRefusedError('forDelegation requires accessToken', { field: 'accessToken' });
     }
-    if (options.serviceCredential === undefined) {
+    if (o.serviceCredential === undefined) {
       throw new ClientRefusedError('forDelegation requires serviceCredential', { field: 'serviceCredential' });
     }
+    // Picked field by field from the snapshot: a plain object holding only allowlisted keys.
+    const config: HttpClientConfig = {
+      baseUrl: o.baseUrl,
+      serviceCredential: o.serviceCredential,
+      accessToken: o.accessToken,
+      forwardedFor: o.forwardedFor,
+      timeout: o.timeout,
+      retries: o.retries,
+      debug: o.debug,
+      onSecurityEvent: o.onSecurityEvent,
+    };
+    let client: OpsClient;
     constructingDelegationRoot = true;
     try {
-      return new OpsClient({ ...options } as OpsClientConfig);
+      client = new OpsClient(config as OpsClientConfig);
     } finally {
       constructingDelegationRoot = false;
+    }
+    client.delegationRoot = true;
+    return client;
+  }
+
+  /**
+   * True on a {@link forDelegation} root. Its credentials are fixed (spec §6.2): `login`,
+   * `loginWithTotp` and `logout` refuse rather than swap the root to another principal.
+   */
+  private delegationRoot = false;
+
+  private refuseOnDelegationRoot(method: string): void {
+    if (this.delegationRoot) {
+      throw new ClientRefusedError(
+        `${method}() is not available on a delegation root: its service credential and access token are fixed (build a new root per user)`
+      );
     }
   }
 
@@ -338,6 +372,7 @@ export class OpsClient {
    * only returns the token without installing it.
    */
   async login(email: string, password: string, options: LoginOptions = {}): Promise<LoginResponse> {
+    this.refuseOnDelegationRoot('login');
     const response = await authOps.login(this.httpClient, { email, password });
     // Install session auth so subsequent requests are authenticated. With
     // `autoRefresh` (the default) the password is kept so sdk-core can re-login
@@ -366,6 +401,7 @@ export class OpsClient {
    * "retry with the key" (spec §4.7).
    */
   async loginWithTotp(mfaChallengeToken: string, code: string, rememberMe?: boolean): Promise<LoginResponse> {
+    this.refuseOnDelegationRoot('loginWithTotp');
     const response = await authOps.totpLogin(this.httpClient, { mfaChallengeToken, code, rememberMe });
     this.httpClient.setAuthStrategy(
       new JwtSessionAuth(
@@ -391,6 +427,7 @@ export class OpsClient {
    * @throws {OpsApiError} On network or server errors
    */
   async logout(): Promise<{ sessionsRevoked: number }> {
+    this.refuseOnDelegationRoot('logout');
     const result = await authOps.logoutAll(this.httpClient);
     // The server has revoked every session; forget ours too. Until ship run
     // #48 this returned without touching the installed strategy, so

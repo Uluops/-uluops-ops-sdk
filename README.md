@@ -256,7 +256,7 @@ The root sends no `X-Org-Slug`; a per-call `{ org }` or `withOrg` adds one, and 
 orgs. It never calls `loadCredentials()`, so no env var, `.env` or stored credential can join the pair. It accepts
 only `baseUrl`, `serviceCredential`, `accessToken`, `forwardedFor`, `timeout`, `retries`, `debug` and
 `onSecurityEvent`; anything else (`apiKey`, `orgSlug`, …) throws `ClientRefusedError`, and so does a caller-supplied
-`X-Ulu-Access-Token` header. The public constructor refuses `serviceCredential` and `accessToken`. A 401 here may be
+`X-Ulu-Access-Token` header. The public constructor refuses `serviceCredential` and `accessToken`, and `login()`, `loginWithTotp()` and `logout()` refuse on a delegation root: its credentials are fixed. A 401 here may be
 the user's token rather than the service credential: the `auth_failure` event carries `accessTokenSent: true`.
 
 ### Credential Priority Chain
