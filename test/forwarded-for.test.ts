@@ -49,6 +49,20 @@ describe('OpsClient forwardedFor (P1a-0-1)', () => {
     expect(scope.isDone()).toBe(true);
   });
 
+  // requestRaw/requestBinary/requestStream bypass the view's `request` override (they skip X-Org-Slug
+  // on a view, see withOrg), so the header reaches them only through the root's defaultHeaders read via
+  // the prototype. Pin it (review run, code-auditor + test-architect).
+  it.each([
+    ['requestRaw', (c: OpsHttpClient) => c.requestRaw('GET', '/projects')],
+    ['requestBinary', (c: OpsHttpClient) => c.requestBinary('GET', '/projects')],
+    ['requestStream', (c: OpsHttpClient) => c.requestStream('GET', '/projects')],
+  ] as const)('sends it from a withOrg view through %s', async (_name, call) => {
+    const root = new OpsHttpClient({ baseUrl: BASE_URL, apiKey: TEST_API_KEY, forwardedFor: IP });
+    const scope = nock(BASE_URL).get('/projects').matchHeader('x-forwarded-for', IP).reply(200, list());
+    await call(root.withOrg('ulu-labs'));
+    expect(scope.isDone()).toBe(true);
+  });
+
   it('sends no X-Forwarded-For without the field', async () => {
     const scope = nock(BASE_URL, { badheaders: ['x-forwarded-for'] }).get('/projects').reply(200, list());
     await new OpsClient({ baseUrl: BASE_URL, apiKey: TEST_API_KEY }).projects.list();

@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - At runtime the field already passed through to sdk-core in 8.0.0, because `OpsHttpClient` spreads its config; it was missing from `OpsClientConfig`, so TypeScript callers could not set it. This release adds the type, the documentation and tests on the public surfaces.
 - **The writer stamp reads `ops-sdk@8.1.0`**, so the default idempotency key changes across this upgrade, as for any version change.
 
+- **`npm run typecheck:types`** (contributors; chained in `prepublishOnly`): compiles the type guards in `test/type-guards/` against `src/`. `tsconfig.json` excludes `test/` and vitest strips types, so a config field that works at runtime through the config spread could lose its type with every test green; that is how `forwardedFor` went untyped in 8.0.0. The guard fails if `forwardedFor` leaves `OpsClientConfig` or stops being a string.
+
 ### Not changed
 - **No `forDelegation` yet.** The spec's `OpsClient.forDelegation({ baseUrl, serviceCredential, accessToken, forwardedFor })` needs the platform's delegated-credential support and ships with P1b.
 

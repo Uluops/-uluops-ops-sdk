@@ -1,0 +1,7 @@
+{
+  "//": "Compile-only type guards under test/type-guards. tsconfig.json excludes test/ and vitest strips types, so these are checked by nothing else. `npm run typecheck:types` runs it; prepublishOnly chains it (added 8.1.0, mirroring registry-sdk).",
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "rootDir": ".", "declaration": false, "declarationMap": false, "sourceMap": false },
+  "include": ["src/**/*", "test/type-guards/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}
