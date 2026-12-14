@@ -367,6 +367,11 @@ const client = new OpsClient({
   orgSlug: 'my-org',           // Org slug (sets X-Org-Slug header on all requests);
                                // any method's trailing `{ org }` overrides it per call
 
+  // Acting for an end user (servers that call the API on a user's behalf)
+  forwardedFor: '203.0.113.9', // End user's IPv4, sent as X-Forwarded-For on every request.
+                               // Dotted quad only; anything else throws ClientRefusedError.
+                               // A per-request X-Forwarded-For header is always refused.
+
   // Callbacks
   onTokenRefresh: (token) => { /* handle token refresh */ },
   onRateLimitApproaching: (info) => {

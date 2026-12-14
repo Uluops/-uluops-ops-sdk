@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [8.1.0] - 2026-12-14
+
+### Added
+- **`forwardedFor` on `OpsClient` and `OpsHttpClient`** (mcp-uluops-ai spec §6.2, checklist P1a-0-1). The end user's IPv4 address, sent as `X-Forwarded-For` on every request, org-scoped (`{ org }` / `withOrg`) requests included. It is for a server that calls the API on a user's behalf (the remote MCP), so the API's per-IP limits and audit see the user, not the server. ops-api trusts the header only from loopback (`trust proxy`). sdk-core 0.24.0 validates it with `net.isIPv4`: a dotted quad only, no IPv6, no list, no whitespace. Anything else throws `ClientRefusedError` (not `InputValidationError`; test with `isClientRefusedError`) at construction. A per-request `X-Forwarded-For` header was already refused (7.7.0); this field is now the only way to send one.
+  - At runtime the field already passed through to sdk-core in 8.0.0, because `OpsHttpClient` spreads its config; it was missing from `OpsClientConfig`, so TypeScript callers could not set it. This release adds the type, the documentation and tests on the public surfaces.
+- **The writer stamp reads `ops-sdk@8.1.0`**, so the default idempotency key changes across this upgrade, as for any version change.
+
+### Not changed
+- **No `forDelegation` yet.** The spec's `OpsClient.forDelegation({ baseUrl, serviceCredential, accessToken, forwardedFor })` needs the platform's delegated-credential support and ships with P1b.
+
 ## [8.0.0] - 2026-12-13
 
 ### Changed

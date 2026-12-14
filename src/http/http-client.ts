@@ -101,6 +101,19 @@ export interface HttpClientConfig {
   onSecurityEvent?: SecurityEventHandler;
   /** Org slug for multi-tenancy — sets X-Org-Slug header on all requests */
   orgSlug?: string;
+  /**
+   * The end user's IPv4 address, sent as `X-Forwarded-For` on every request
+   * (org-scoped `withOrg` views included). For a server that calls the API on
+   * a user's behalf (the remote MCP, mcp-uluops-ai spec §6.2), so the API's
+   * per-IP limits and audit see the user, not the server. The API trusts the
+   * header only from a proxy it is configured to trust (ops-api: loopback).
+   *
+   * Validated by sdk-core with `net.isIPv4` (dotted quad only: no IPv6, no
+   * list, no whitespace). An invalid value throws `ClientRefusedError` at
+   * construction. A per-request `X-Forwarded-For` header is always refused
+   * (sdk-core 0.24.0); this field is the only way to send one.
+   */
+  forwardedFor?: string;
 }
 
 /** Alphanumeric + hyphens/underscores, 1–100 chars */
