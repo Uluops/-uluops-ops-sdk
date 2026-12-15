@@ -2252,7 +2252,8 @@ console.log('Priorities:', taxonomy.priorities);
 
 ### Org Operations
 
-Reads any **member** of an org can make. (Org CRUD, membership and invitations are dashboard
+Reads any **member** of an org can make, plus the org admin's delegated-access controls
+(`getConnectedApps`, `setDelegatedAccess`). (Org CRUD, membership and invitations are dashboard
 surfaces and are not wrapped by this SDK.)
 
 #### `client.orgs.getVisibleAuditLog(slug, query?)` — the org-visible audit feed (D19)
@@ -2322,6 +2323,33 @@ for (const org of await client.orgs.list()) {
   const s = await client.orgs.getLogStat(org.slug);
   console.log(org.slug, `${s.projects.length}${s.hasMoreProjects ? '+' : ''} projects`, `${s.examined.runs} runs`, `${s.found.issues} findings`, `${s.decided.completed} fixed`, `${s.cameBack.detected} regressions`, `(as of ${s.computedAt})`);
 }
+```
+
+#### `client.orgs.getConnectedApps(slug)` / `client.orgs.setDelegatedAccess(slug, refused)` — delegated access (org admin)
+
+The org admin's view of OAuth connected apps (such as Claude) acting for members in this org, and
+the org-wide switch that refuses them. Both are **org admin or owner, session only**: an API key is
+refused. They back the dashboard's org settings page and are not MCP tools.
+
+**Not served yet.** The SDK side shipped ahead of the server, so against today's ops-api both
+answer 404. They go live with the remote-MCP R-B release.
+
+`getConnectedApps` returns `{ refusesDelegation, grants }`. Each grant has `member`
+(`{ userId, email, name, username }`, the last three nullable), `clientName`, `scopes` (a
+`string[]`, not an enum, so a new scope cannot break the parse), `createdAt` and `lastUsedAt`
+(`null` if never used). It is read-only: a member narrows or revokes their own grant.
+
+`setDelegatedAccess(slug, refused)` sends `{ refused }` and returns `{ refusesDelegation }`, the
+state after the write. While an org refuses, every grant's calls in that org fail at both APIs and
+consent will not offer the org; the same grants keep working in their other orgs. Allowing access
+again needs a fresh session (signed in within 10 minutes) and emails the org's owners. A personal
+org answers 422 `PERSONAL_ORG`. A non-boolean `refused` throws `InputValidationError` before
+anything is sent.
+
+```typescript
+const { refusesDelegation, grants } = await client.orgs.getConnectedApps('acme');
+for (const g of grants) console.log(g.member.email ?? g.member.userId, g.clientName, g.scopes.join(','), g.lastUsedAt ?? 'never used');
+if (!refusesDelegation) await client.orgs.setDelegatedAccess('acme', true);
 ```
 
 ### Admin Operations

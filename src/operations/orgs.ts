@@ -3,6 +3,13 @@ import type { OrgAuditFeed, OrgAuditFeedQuery } from '../types/rehome.js';
 import { OrgAuditFeedResponseSchema } from '../types/rehome.js';
 import { OrgListResponseSchema, OrgLogStatSchema, type LogStatQuery, type OrgListEntry, type OrgLogStat } from '../types/log.js';
 import { logStatQueryParams } from './projects.js';
+import {
+  OrgConnectedAppsSchema,
+  OrgDelegatedAccessSchema,
+  type OrgConnectedApps,
+  type OrgDelegatedAccess,
+} from '../types/connected-apps.js';
+import { validateBoolean, validateRequiredString } from '../config/validators.js';
 
 /**
  * The org-visible audit feed (project-org-routing-and-rehome spec D19) —
@@ -79,5 +86,61 @@ export async function getLogStat(
   return OrgLogStatSchema.parse(await client.get<unknown>(
     `/orgs/${encodeURIComponent(slug)}/log/stat`,
     logStatQueryParams(query)
+  ));
+}
+
+/**
+ * The org-owner view of delegated access (mcp-uluops-ai spec §6.3, R25/R31) —
+ * `GET /orgs/:slug/connected-apps`: the live OAuth grants that include this org
+ * (member, client, scopes, created, last used) and whether the org refuses
+ * delegated access. Read-only: there is no per-grant control here; a member
+ * narrows or revokes their own grant.
+ *
+ * Org admin or owner, session-authenticated (`requireSessionAuth`): an API key
+ * is refused. Not an MCP tool. The slug in the PATH is the org; a client-level
+ * `orgSlug` does not redirect this read.
+ *
+ * @param client - HTTP client instance
+ * @param slug - Org slug
+ * @returns `{ refusesDelegation, grants }`; `lastUsedAt` is `null` for a grant never used
+ * @throws {InputValidationError} If `slug` is empty (refused before a request is built)
+ */
+export async function getConnectedApps(
+  client: OpsHttpClient,
+  slug: string,
+): Promise<OrgConnectedApps> {
+  validateRequiredString(slug, 'slug');
+  return OrgConnectedAppsSchema.parse(await client.get<unknown>(
+    `/orgs/${encodeURIComponent(slug)}/connected-apps`,
+  ));
+}
+
+/**
+ * Refuse, or stop refusing, delegated access for an org (mcp-uluops-ai spec
+ * §6.3, R31/R32) — `PUT /orgs/:slug/delegated-access` with `{ refused }`.
+ * While refused, every grant's calls in this org fail at both APIs and consent
+ * will not offer the org; other orgs in a member's grant keep working.
+ *
+ * Org admin or owner, session-authenticated. Turning refusal OFF requires a
+ * fresh session (signed in within 10 minutes; else 403, re-sign-in) and emails
+ * the org's owners; turning it on needs neither. A personal org answers 422
+ * `PERSONAL_ORG`.
+ *
+ * @param client - HTTP client instance
+ * @param slug - Org slug
+ * @param refused - `true` to refuse delegated access, `false` to allow it again
+ * @returns The org's state after the write, `{ refusesDelegation }`
+ * @throws {InputValidationError} If `slug` is empty or `refused` is not a boolean (refused before sending)
+ */
+export async function setDelegatedAccess(
+  client: OpsHttpClient,
+  slug: string,
+  refused: boolean,
+): Promise<OrgDelegatedAccess> {
+  validateRequiredString(slug, 'slug');
+  const body = { refused: validateBoolean(refused, 'refused') };
+  return OrgDelegatedAccessSchema.parse(await client.put<unknown>(
+    `/orgs/${encodeURIComponent(slug)}/delegated-access`,
+    body,
   ));
 }

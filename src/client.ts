@@ -132,6 +132,7 @@ import type {
   OrgAuditFeed,
   OrgAuditFeedQuery,
 } from './types/rehome.js';
+import type { OrgConnectedApps, OrgDelegatedAccess } from './types/connected-apps.js';
 
 /**
  * OpsClient configuration options.
@@ -734,6 +735,22 @@ export class OpsClient {
      */
     getLogStat: <C extends boolean = false>(slug: string, query?: LogStatQuery, options?: OrgScopedOptions<C>): Promise<ContextResult<OrgLogStat, C>> =>
       this.execute(options, client => orgOps.getLogStat(client, slug, query)),
+
+    /**
+     * Org admin/owner view of delegated access (mcp-uluops-ai §6.3): the live
+     * grants that include the org and whether it refuses delegated access.
+     * Session only; read-only. Dashboard surface, not an MCP tool.
+     */
+    getConnectedApps: (slug: string): Promise<OrgConnectedApps> =>
+      orgOps.getConnectedApps(this.httpClient, slug),
+
+    /**
+     * Refuse (`true`) or allow again (`false`) delegated access in an org.
+     * Session only; allowing again needs a fresh session and notifies the
+     * owners. Returns the state after the write. Personal org → 422.
+     */
+    setDelegatedAccess: (slug: string, refused: boolean): Promise<OrgDelegatedAccess> =>
+      orgOps.setDelegatedAccess(this.httpClient, slug, refused),
   };
 
   // ============================================

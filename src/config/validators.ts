@@ -440,3 +440,20 @@ export function validatePositiveInt(value: unknown, fieldName: string): number {
   }
   return num;
 }
+
+/**
+ * Validate a boolean argument. A JS caller can pass `'true'` or `1`; sending either would let the
+ * server's own body validation decide, after a request has gone out. Refuse before sending.
+ * @param value - The value to validate
+ * @param fieldName - Field name for error messages
+ * @returns The value, typed as boolean
+ * @throws {InputValidationError} If value is not a boolean
+ */
+export function validateBoolean(value: unknown, fieldName: string): boolean {
+  if (typeof value !== 'boolean') {
+    throw new InputValidationError(`${fieldName} must be a boolean`, [
+      { code: 'custom', path: [fieldName], message: 'must be a boolean' }
+    ]);
+  }
+  return value;
+}

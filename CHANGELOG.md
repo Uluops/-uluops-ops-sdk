@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **`orgs.getConnectedApps(slug)`** (`GET /orgs/:slug/connected-apps`) and **`orgs.setDelegatedAccess(slug, refused)`** (`PUT /orgs/:slug/delegated-access`): the org admin's view of the OAuth grants acting in an org, and the switch that refuses them. Session only, org admin or owner. Types `OrgConnectedApps`, `OrgConnectedAppGrant`, `ConnectedAppMember`, `OrgDelegatedAccess` and their schemas.
+  - **The server does not serve these yet** (ops-api P3f2, remote-MCP R-B). Until it does, both answer 404.
+  - `setDelegatedAccess` refuses a non-boolean `refused`, and both refuse an empty slug, with `InputValidationError` before sending (a new `validateBoolean`).
+
+### Why
+- Design record: mcp-uluops-ai spec §6.3 (R25, R31, R32), checklist P1a-0b (D6), for the dashboard page P4b2.
+- The spec named the fields and left their shape open; it was settled here, ahead of the server (Alex, 2026-12-14). The GET envelope mirrors `GET /orgs/:slug/members`. `member` is the user (`userId` and three nullable identity fields, as platform's `OrgMemberInfo` has) with no membership id, because a grant belongs to a user. `lastUsedAt` is nullable. `scopes` is `string[]`, because a pinned enum throws on a scope added server-side. The PUT returns the state after the write.
+
 ## [8.2.0] - 2026-12-14
 
 **Action for typed consumers:** `getAuthType()` can now return `'service_credential'`. An exhaustive `switch` over its result needs a case for it (the type is exported as `ConcreteAuthType`).
