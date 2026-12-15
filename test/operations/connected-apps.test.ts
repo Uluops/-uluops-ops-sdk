@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
+import { ZodError } from 'zod';
 import { ClientRefusedError } from '@uluops/sdk-core/errors';
 import { OpsClient } from '../../src/client.js';
 import { OpsHttpClient } from '../../src/http/http-client.js';
@@ -89,7 +90,15 @@ describe('orgs.getConnectedApps — GET /orgs/:slug/connected-apps', () => {
   it('rejects a response missing refusesDelegation', async () => {
     nock(BASE_URL).get('/orgs/acme/connected-apps').reply(200, { data: { grants: [] }, count: 0 });
 
-    await expect(orgOps.getConnectedApps(client, 'acme')).rejects.toThrow();
+    await expect(orgOps.getConnectedApps(client, 'acme')).rejects.toBeInstanceOf(ZodError);
+  });
+
+  it('sends the trimmed slug it validated', async () => {
+    const scope = nock(BASE_URL).get('/orgs/acme/connected-apps').reply(200, connectedAppsBody);
+
+    await orgOps.getConnectedApps(client, ' acme ');
+
+    expect(scope.isDone()).toBe(true);
   });
 });
 
@@ -121,6 +130,22 @@ describe('orgs.setDelegatedAccess — PUT /orgs/:slug/delegated-access', () => {
     },
   );
 
+  it('refuses an empty slug before sending', async () => {
+    const scope = nock(BASE_URL).put(/.*/).reply(200, { data: { refusesDelegation: true } });
+
+    await expect(orgOps.setDelegatedAccess(client, '  ', true)).rejects.toBeInstanceOf(InputValidationError);
+
+    expect(scope.isDone()).toBe(false);
+  });
+
+  it('sends the trimmed slug it validated', async () => {
+    const scope = nock(BASE_URL).put('/orgs/acme/delegated-access').reply(200, { data: { refusesDelegation: true } });
+
+    await orgOps.setDelegatedAccess(client, 'acme ', true);
+
+    expect(scope.isDone()).toBe(true);
+  });
+
   it('encodes the slug', async () => {
     const scope = nock(BASE_URL).put('/orgs/a%2Fb/delegated-access').reply(200, { data: { refusesDelegation: true } });
 
@@ -146,5 +171,15 @@ describe('OpsClient.orgs wiring', () => {
     expect(get.isDone() && put.isDone()).toBe(true);
     expect(apps.grants).toHaveLength(2);
     expect(state.refusesDelegation).toBe(true);
+  });
+
+  it('a schema mismatch through the client carries response context, as sibling org ops do', async () => {
+    const client = new OpsClient({ baseUrl: BASE_URL, apiKey: TEST_API_KEY });
+    nock(BASE_URL).get('/orgs/acme/connected-apps').reply(200, { data: { grants: [] }, count: 0 });
+
+    const err = await client.orgs.getConnectedApps('acme').catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ZodError);
+    expect(err).toHaveProperty('responseContext');
   });
 });

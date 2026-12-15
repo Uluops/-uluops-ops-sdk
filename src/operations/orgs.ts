@@ -103,15 +103,17 @@ export async function getLogStat(
  * @param client - HTTP client instance
  * @param slug - Org slug
  * @returns `{ refusesDelegation, grants }`; `lastUsedAt` is `null` for a grant never used
- * @throws {InputValidationError} If `slug` is empty (refused before a request is built)
+ * @throws {InputValidationError} If `slug` is empty or blank (refused before a request is built);
+ *   surrounding whitespace is trimmed. A `.` or `..` slug throws sdk-core's `ClientRefusedError`.
  */
 export async function getConnectedApps(
   client: OpsHttpClient,
   slug: string,
 ): Promise<OrgConnectedApps> {
-  validateRequiredString(slug, 'slug');
+  // Send the value that was validated: `' acme'` would pass a trimmed check and then 404 untrimmed.
+  const org = validateRequiredString(slug, 'slug');
   return OrgConnectedAppsSchema.parse(await client.get<unknown>(
-    `/orgs/${encodeURIComponent(slug)}/connected-apps`,
+    `/orgs/${encodeURIComponent(org)}/connected-apps`,
   ));
 }
 
@@ -130,17 +132,18 @@ export async function getConnectedApps(
  * @param slug - Org slug
  * @param refused - `true` to refuse delegated access, `false` to allow it again
  * @returns The org's state after the write, `{ refusesDelegation }`
- * @throws {InputValidationError} If `slug` is empty or `refused` is not a boolean (refused before sending)
+ * @throws {InputValidationError} If `slug` is empty or blank, or `refused` is not a boolean (refused
+ *   before sending); surrounding whitespace is trimmed. A `.` or `..` slug throws `ClientRefusedError`.
  */
 export async function setDelegatedAccess(
   client: OpsHttpClient,
   slug: string,
   refused: boolean,
 ): Promise<OrgDelegatedAccess> {
-  validateRequiredString(slug, 'slug');
+  const org = validateRequiredString(slug, 'slug');
   const body = { refused: validateBoolean(refused, 'refused') };
   return OrgDelegatedAccessSchema.parse(await client.put<unknown>(
-    `/orgs/${encodeURIComponent(slug)}/delegated-access`,
+    `/orgs/${encodeURIComponent(org)}/delegated-access`,
     body,
   ));
 }

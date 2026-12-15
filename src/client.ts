@@ -741,8 +741,10 @@ export class OpsClient {
      * grants that include the org and whether it refuses delegated access.
      * Session only; read-only. Dashboard surface, not an MCP tool.
      */
+    // Through `execute`, like the sibling org ops: a schema mismatch (this shape was fixed
+    // before the server existed) then carries the response context.
     getConnectedApps: (slug: string): Promise<OrgConnectedApps> =>
-      orgOps.getConnectedApps(this.httpClient, slug),
+      this.execute(undefined, client => orgOps.getConnectedApps(client, slug)),
 
     /**
      * Refuse (`true`) or allow again (`false`) delegated access in an org.
@@ -750,7 +752,7 @@ export class OpsClient {
      * owners. Returns the state after the write. Personal org → 422.
      */
     setDelegatedAccess: (slug: string, refused: boolean): Promise<OrgDelegatedAccess> =>
-      orgOps.setDelegatedAccess(this.httpClient, slug, refused),
+      this.execute(undefined, client => orgOps.setDelegatedAccess(client, slug, refused)),
   };
 
   // ============================================

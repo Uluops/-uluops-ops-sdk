@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - **`orgs.getConnectedApps(slug)`** (`GET /orgs/:slug/connected-apps`) and **`orgs.setDelegatedAccess(slug, refused)`** (`PUT /orgs/:slug/delegated-access`): the org admin's view of the OAuth grants acting in an org, and the switch that refuses them. Session only, org admin or owner. Types `OrgConnectedApps`, `OrgConnectedAppGrant`, `ConnectedAppMember`, `OrgDelegatedAccess` and their schemas.
   - **The server does not serve these yet** (ops-api P3f2, remote-MCP R-B). Until it does, both answer 404.
-  - `setDelegatedAccess` refuses a non-boolean `refused`, and both refuse an empty slug, with `InputValidationError` before sending (a new `validateBoolean`).
+  - `setDelegatedAccess` refuses a non-boolean `refused`, and both refuse an empty or blank slug, with `InputValidationError` before sending (a new `validateBoolean`). Surrounding whitespace in the slug is trimmed. A `.` or `..` slug is refused by sdk-core with `ClientRefusedError`. Both go through the client's response-context path, so a schema mismatch carries `responseContext` as the sibling org reads do.
 
 ### Why
 - Design record: mcp-uluops-ai spec §6.3 (R25, R31, R32), checklist P1a-0b (D6), for the dashboard page P4b2.
