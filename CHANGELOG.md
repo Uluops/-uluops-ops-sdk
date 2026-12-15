@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [8.3.0] - 2026-12-14
+
 ### Added
 - **`orgs.getConnectedApps(slug)`** (`GET /orgs/:slug/connected-apps`) and **`orgs.setDelegatedAccess(slug, refused)`** (`PUT /orgs/:slug/delegated-access`): the org admin's view of the OAuth grants acting in an org, and the switch that refuses them. Session only, org admin or owner. Types `OrgConnectedApps`, `OrgConnectedAppGrant`, `ConnectedAppMember`, `OrgDelegatedAccess` and their schemas.
   - **The server does not serve these yet** (ops-api P3f2, remote-MCP R-B). Until it does, both answer 404.
